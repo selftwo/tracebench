@@ -26,6 +26,10 @@ node bin/tracebench.mjs --json export --format md|json [--out PATH]
 node bin/tracebench.mjs --json export --since-last [--format md|json] [--out PATH]
 node bin/tracebench.mjs --json export --handoff [--format md|json] [--out PATH]
 node bin/tracebench.mjs --json pack --out DIRECTORY
+node bin/tracebench.mjs --json board [--draft ID]
+node bin/tracebench.mjs --json research-queue [--all]
+node bin/tracebench.mjs --json suggest --draft ID --revision N --start N --end N --quote TEXT --replacement TEXT [--text WHY]
+node bin/tracebench.mjs --json comment [--kind margin_comment|research_reply|question_card] [--draft ID] [--request ID] --text TEXT
 ```
 
 ## Response Envelope & Exit Codes
@@ -39,6 +43,12 @@ node bin/tracebench.mjs --json pack --out DIRECTORY
   - `1`: unexpected runtime error
   - `2`: usage error
   - `3`: no match or data unavailable
+
+## Work in the margin
+
+1. Use `research-queue` for pending human questions; reply with `comment --kind research_reply --request ID --text TEXT`. A queued item does not start an agent.
+2. For a surgical edit, use `board --draft ID` to read the saved draft and revision. Pass zero-based UTF-16 offsets (`start` inclusive, `end` exclusive) and the exact quote to `suggest`. Keep the replacement limited to that passage.
+3. The CLI cannot create, overwrite, apply, or undo a draft. The writer may accept one exact proposal in the browser; if the version or quote changed, request a new proposal. Do not bypass the CLI by editing the database or impersonating the UI.
 
 ## Data & Privacy Rules
 

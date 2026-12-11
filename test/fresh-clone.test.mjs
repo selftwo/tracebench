@@ -70,7 +70,7 @@ test('a fresh offline clone launches without packages and retains synthetic revi
   let running;
   try {
     // Allowlisted source only: never copy a real archive, dist, or node_modules.
-    for (const name of ['bench', 'package.json', 'bin/tracebench.mjs', 'lib/store.mjs', 'lib/server.mjs', 'examples/demo.mjs', 'examples/demo-html.json', 'examples/bundle']) {
+    for (const name of ['bench', 'package.json', 'bin/tracebench.mjs', 'lib/store.mjs', 'lib/server.mjs', 'lib/studio.mjs', 'examples/demo.mjs', 'examples/demo-html.json', 'examples/bundle']) {
       const destination = join(isolated, name);
       await mkdir(join(destination, '..'), { recursive: true });
       await cp(join(root, name), destination, { recursive: true });

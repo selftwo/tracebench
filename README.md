@@ -1,6 +1,6 @@
 # TraceBench
 
-Read local briefings and recorded agent traces, compare runs, and save your own notes and review decisions. TraceBench serves a browser interface on loopback and stores records in local SQLite. It does not run a model or execute saved directives.
+Read local briefings and recorded agent traces, compare runs, and write beside the source. Pin a quote, revisit draft revisions, and arrange drafts, evidence and ideas on a board. TraceBench serves a browser interface on loopback and stores records in local SQLite. It does not run a model, invoke a speech service, or execute saved directives.
 
 ## Start offline
 
@@ -28,11 +28,11 @@ The [CLI reference](skill.md) describes search, annotations, exports, and privat
 
 ## Architecture
 
-The browser reads static assets from a loopback-only Node server and calls a small JSON API. Both the browser and CLI use the same SQLite archive. Full-text search uses SQLite FTS5; separate receipt tables track when you marked a briefing or section seen. Source text stays unchanged in Scan mode. A successful agent-brief copy or CLI handoff moves a local checkpoint; subsequent handoffs contain only new annotations and decisions.
+The browser reads static assets from a loopback-only Node server and calls a small JSON API. Both the browser and CLI use the same trace archive and a separate studio database. Drafts and immutable revisions are guarded by a human-write transaction role; the supported agent CLI can submit margin records but cannot edit drafts. Apply checks the saved revision and exact quote before changing text. This is an app boundary, not OS isolation against a process that already controls the same Mac account. Full-text search uses SQLite FTS5; separate receipt tables track when you marked a briefing or section seen. Source text stays unchanged in Scan mode. A successful agent-brief copy or CLI handoff moves a local checkpoint; subsequent handoffs contain only new annotations and decisions.
 
 | Layer | Location |
 | --- | --- |
-| Reader, review queue, trace comparison | `ui/` |
+| Reader, review queue, trace comparison, writing pane and board | `ui/` |
 | Loopback HTTP, SQLite, import adapters | `lib/` |
 | CLI and launcher | `bin/tracebench.mjs`, `bench` |
 | Fictional archive and prebuilt browser assets | `examples/` |
@@ -70,7 +70,7 @@ For the full browser checks, install Playwright's Chromium while online with `np
 
 ## Keep private archives private
 
-Keep private databases, source manifests, screenshots, packs, and exports in the ignored `data/` directory. Ingestion uses an explicit machine-local manifest at `data/local/sources.json`; do not commit one containing personal paths. Review exports and packs before sharing them: they may include the archive and your notes. Only fictional example data belongs in `examples/` and test fixtures.
+Keep private databases, source manifests, screenshots, packs, and exports in the ignored `data/` directory. Ingestion uses an explicit machine-local manifest at `data/local/sources.json`; do not commit one containing personal paths. The writing studio defaults to `data/local/tracebench.studio.db` beside the archive. Review exports and packs before sharing them: they may include the archive and your notes. Only fictional example data belongs in `examples/` and test fixtures.
 
 ## License
 

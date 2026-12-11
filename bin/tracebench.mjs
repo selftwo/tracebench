@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { copyFile, cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { once } from 'node:events';
+import { DatabaseSync, backup } from 'node:sqlite';
 import { BenchError, exportNotes, formatHandoff, openStore } from '../lib/store.mjs';
 import { serve } from '../lib/server.mjs';
 
@@ -11,6 +12,7 @@ process.umask(0o077);
 const root = fileURLToPath(new URL('..',import.meta.url));
 const privateDb=join(root,'data','local','tracebench.db');
 const demoDb=join(root,'data','demo','tracebench.db');
+const studioPathFor=db=>process.env.TRACEBENCH_STUDIO_DB ? resolve(process.env.TRACEBENCH_STUDIO_DB) : `${db.replace(/\.db$/,'')}.studio.db`;
 let dist=join(root,'dist');
 async function present(path) {
   return stat(path).then(s=>s.isFile(),error=>{if(error.code==='ENOENT')return false;throw error;});
@@ -33,11 +35,16 @@ Usage: ./bench [--json] <command>
   export --format md|json [--out FILE]
   export --handoff|--since-last [--format md|json] [--out FILE]
   pack --out NEW_DIRECTORY
+  suggest --draft ID --revision N --start N --end N --quote TEXT --replacement TEXT [--text WHY]
+  comment --kind margin_comment|research_reply|question_card [--draft ID] [--request ID] --text TEXT
+  research-queue [--all]
+  board [--draft ID]
 
 Exit codes: 0 success, 1 system failure, 2 usage, 3 unavailable/no match.`;
 const bad = m => { throw new BenchError('USAGE',m); };
 const absent = m => { throw new BenchError('NOT_FOUND',m); };
-const commands = {start:['port','demo'],health:[],ingest:['date','no-sessions','codex'],list:['kind','limit','offset','provider','model','status','date','min-ms','max-ms'],search:[],annotate:['type','id','anchor','quote','tag','note','kind','source-location'],export:['format','out','handoff','since-last'],pack:['out']};
+const commands = {start:['port','demo'],health:[],ingest:['date','no-sessions','codex'],list:['kind','limit','offset','provider','model','status','date','min-ms','max-ms'],search:[],annotate:['type','id','anchor','quote','tag','note','kind','source-location'],export:['format','out','handoff','since-last'],pack:['out'],suggest:['draft','revision','start','end','quote','replacement','text'],comment:['kind','draft','request','text'],'research-queue':['all'],board:['draft']};
+const studioCommands=new Set(['suggest','comment','research-queue','board']);
 const argv=process.argv.slice(2);
 const jsonMode=argv.slice(0,argv.indexOf('--')<0 ? undefined : argv.indexOf('--')).includes('--json');
 let store;
@@ -48,17 +55,21 @@ function print(data) {
   else console.log(JSON.stringify(data,null,2));
 }
 
-async function pack(destination) {
+async function pack(destination,studioPath) {
   const out=resolve(destination);
   await readFile(join(dist,'index.html'));
   try { await mkdir(out,{mode:0o700}); }
   catch(e) { if(e.code==='EEXIST') bad('Pack requires a new destination directory'); throw e; }
   try {
     for (const name of ['bin','lib','data','data/local']) await mkdir(join(out,name),{mode:0o700});
-    for (const name of ['bench','bin/tracebench.mjs','lib/store.mjs','lib/server.mjs','skill.md']) await copyFile(join(root,name),join(out,name));
+    for (const name of ['bench','bin/tracebench.mjs','lib/store.mjs','lib/server.mjs','lib/studio.mjs','skill.md']) await copyFile(join(root,name),join(out,name));
     await cp(join(root,'docs'),join(out,'docs'),{recursive:true});
     await cp(dist,join(out,'dist'),{recursive:true});
     await store.save(join(out,'data','local','tracebench.db'));
+    if (await present(studioPath)) {
+      const source=new DatabaseSync(studioPath,{readOnly:true});
+      try {await backup(source,join(out,'data','local','tracebench.studio.db'));} finally {source.close();}
+    }
   } catch(e) { await rm(out,{recursive:true,force:true}); throw e; }
   return {path:out,privateData:true,launch:'./bench start'};
 }
@@ -66,7 +77,7 @@ async function pack(destination) {
 async function main() {
   const flags=[...new Set(Object.values(commands).flat())];
   let parsed;
-  try { parsed=parseArgs({args:argv,allowPositionals:true,options:Object.fromEntries([...flags,'json','help'].map(k=>[k,{type:['json','help','no-sessions','handoff','since-last','demo'].includes(k)?'boolean':'string',...(k==='help'?{short:'h'}:{})}]))}); }
+  try { parsed=parseArgs({args:argv,allowPositionals:true,options:Object.fromEntries([...flags,'json','help'].map(k=>[k,{type:['json','help','no-sessions','handoff','since-last','demo','all'].includes(k)?'boolean':'string',...(k==='help'?{short:'h'}:{})}]))}); }
   catch(e) { bad(e.message); }
   const {values:v,positionals:[cmd,...args]}=parsed;
   if (v.help || (!cmd && !argv.length)) return print(usage);
@@ -87,20 +98,25 @@ async function main() {
   if (v.demo && process.env.TRACEBENCH_DB) bad('--demo cannot be combined with TRACEBENCH_DB');
   const useDemo=!process.env.TRACEBENCH_DB && (v.demo || (cmd!=='ingest' && !(await present(privateDb))));
   const dbPath=process.env.TRACEBENCH_DB ? resolve(process.env.TRACEBENCH_DB) : useDemo ? demoDb : privateDb;
+  const studioPath=studioPathFor(dbPath);
+  if (studioCommands.has(cmd)) return runStudioCommand(cmd,v,studioPath);
   store=openStore(dbPath);
   try { if (useDemo) await loadDemo(store); }
   catch(error) {store.close();throw error;}
   if (cmd==='start') {
     const port=Number(v.port ?? process.env.TRACEBENCH_PORT ?? '8799');
     if (!Number.isInteger(port) || port<1 || port>65535) {store.close();bad('Port must be 1–65535');}
-    const server=serve(store,dist).listen(port,'127.0.0.1');
-    try {await once(server,'listening');} catch(error) {store.close();throw error;}
+    let studio;
+    try { const {openStudio}=await import('../lib/studio.mjs'); studio=openStudio(studioPath,{human:true}); }
+    catch(error) {store.close();throw error;}
+    const server=serve(store,dist,studio).listen(port,'127.0.0.1');
+    try {await once(server,'listening');} catch(error) {studio.close();store.close();throw error;}
     print(jsonMode ? {url:`http://127.0.0.1:${port}`,demo:useDemo} : `Tracebench${useDemo?' (synthetic demo)':''} → http://127.0.0.1:${port}`);
     let closing=false;
     for (const sig of ['SIGINT','SIGTERM']) process.once(sig,()=>{
       if (closing) return;
       closing=true;
-      server.close(()=>{store.close();});
+      server.close(()=>{studio.close();store.close();});
       server.closeAllConnections();
     });
     return;
@@ -137,8 +153,39 @@ async function main() {
       store.markHandoff(snapshot.watermark);
       return;
     }
-    if (cmd==='pack') return print(await pack(v.out));
+    if (cmd==='pack') return print(await pack(v.out,studioPath));
   } finally { store.close(); }
+}
+
+async function runStudioCommand(cmd,v,path) {
+  const number=name=>{
+    if (!/^\d+$/.test(v[name] ?? '') || !Number.isSafeInteger(Number(v[name]))) bad(`--${name} requires a non-negative integer`);
+    return Number(v[name]);
+  };
+  let record;
+  if (cmd==='suggest') {
+    if (!v.draft || v.quote==null || v.replacement==null) bad('Suggest requires --draft, --revision, --start, --end, --quote and --replacement');
+    record={kind:'suggestion',draftId:v.draft,baseRevision:number('revision'),start:number('start'),end:number('end'),quote:v.quote,replacement:v.replacement,text:v.text ?? 'Proposed edit'};
+  }
+  if (cmd==='comment') {
+    const kind=v.kind ?? 'margin_comment';
+    if (!['margin_comment','research_reply','question_card'].includes(kind) || !v.text?.trim()) bad('Comment requires a margin kind and --text');
+    if (kind==='research_reply' && !v.request) bad('A research reply requires --request');
+    record={kind,draftId:v.draft,requestId:v.request,text:v.text};
+  }
+  const {openStudio}=await import('../lib/studio.mjs');
+  const studio=openStudio(path,{human:false});
+  try {
+    if (record) return print(studio.margin(record));
+    const snapshot=studio.snapshot();
+    if (cmd==='research-queue') return print({items:snapshot.requests.filter(r=>v.all || r.status==='pending')});
+    if (v.draft) {
+      const draft=snapshot.drafts.find(d=>d.id===v.draft);
+      if (!draft) absent('Draft not found');
+      return print({draft,items:snapshot.items.filter(item=>item.draftId===draft.id)});
+    }
+    return print({cards:snapshot.cards,drafts:snapshot.drafts.map(({text,...metadata})=>metadata),items:snapshot.items});
+  } finally {studio.close();}
 }
 
 try { await main(); }

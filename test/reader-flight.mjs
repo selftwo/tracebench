@@ -41,7 +41,7 @@ export async function verifyReader({ browser, origin, shots }) {
   const outcomes = [];
   for (const viewport of [
     { width: 1440, height: 900 },
-    { width: 1280, height: 720 },
+    { width: 1280, height: 800 },
   ]) {
     const context = await browser.newContext({
       viewport,
@@ -89,6 +89,7 @@ export async function verifyReader({ browser, origin, shots }) {
     };
 
     await page.goto(origin);
+    if(viewport.width>=1280) {await page.locator('#studio-toggle[aria-expanded="true"]').waitFor();await page.locator('#studio-toggle').click();}
     await page.getByRole('button', { name: 'Briefings', exact: true }).click();
 
     const signals = page.getByTestId('signals');
@@ -177,6 +178,7 @@ export async function verifyReader({ browser, origin, shots }) {
     await page.keyboard.press('s');
     assert.equal(await reader.getAttribute('data-density'),'scan');
     const before=await reader.evaluate(el=>el.scrollTop);
+    await page.locator('.reader-more summary').click();
     await page.locator('#open-traces').click();
     await page.getByRole('heading',{name:'Recorded runs'}).waitFor();
     await page.keyboard.press('Alt+ArrowLeft');

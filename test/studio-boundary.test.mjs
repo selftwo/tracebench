@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {once} from 'node:events';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {openStore} from '../lib/store.mjs';
+import {openStudio} from '../lib/studio.mjs';
+import {serve} from '../lib/server.mjs';
+const exec=promisify(execFile);
+
+test('UI-only draft mutations, CLI margin writes, stale refusal, and explicit undo through loopback',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'tracebench-studio-'));
+  const path=join(dir,'workspace.studio.db');
+  const archive=openStore(':memory:');
+  const studio=openStudio(path,{human:true});
+  const server=serve(archive,dir,studio).listen(0,'127.0.0.1');
+  const cli=async (...args)=>JSON.parse((await exec(process.execPath,['bin/tracebench.mjs','--json',...args],{env:{...process.env,TRACEBENCH_DB:join(dir,'workspace.db'),TRACEBENCH_STUDIO_DB:path}})).stdout);
+  try {
+    await once(server,'listening');const origin=`http://127.0.0.1:${server.address().port}`;
+    const get=async url=>(await fetch(origin+url)).json();
+    const {capability}=await get('/api/studio/session');
+    const post=(input,headers={})=>fetch(origin+'/api/studio',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Tracebench-Studio':capability,...headers},body:JSON.stringify(input)});
+    const missing=await post({action:'newDraft',title:'Draft',kind:'prose'},{'X-Tracebench-Studio':''});
+    assert.equal(missing.status,403);await missing.text();
+    const cross=await post({action:'newDraft',title:'Draft',kind:'prose'},{Origin:'https://example.invalid'});
+    assert.equal(cross.status,403);await cross.text();
+    const response=await post({action:'newDraft',title:'Draft',kind:'ramble',text:'A local first draft.'});
+    assert.equal(response.status,200);const {draft}=await response.json();
+    const {request}=await (await post({action:'request',draftId:draft.id,prompt:'What evidence supports the date?',quote:'A local first draft.'})).json();
+    assert.equal((await cli('research-queue')).data.items[0].id,request.id);
+    await cli('comment','--kind','research_reply','--request',request.id,'--text','Synthetic reply.');
+    const suggest=()=>cli('suggest','--draft',draft.id,'--revision','1','--start','2','--end','7','--quote','local','--replacement','saved');
+    const first=(await suggest()).data.item;
+    const stale=(await suggest()).data.item;
+    const before=(await get('/api/studio')).drafts[0];
+    assert.equal(before.text,draft.text);
+    assert.equal((await get('/api/studio/history?id='+draft.id)).items.length,1);
+    assert.equal((await cli('board')).data.drafts[0].text,undefined);
+    await assert.rejects(cli('saveDraft','--draft',draft.id,'--text','Unauthorised'));
+    const applied=await post({action:'review',id:first.id,decision:'accept'});
+    assert.equal(applied.status,200);assert.equal((await applied.json()).draft.text,'A saved first draft.');
+    const refused=await post({action:'review',id:stale.id,decision:'accept'});
+    assert.equal(refused.status,409);await refused.text();
+    const undo=await post({action:'undoDraft',id:draft.id,baseRevision:2});
+    assert.equal(undo.status,200);assert.equal((await undo.json()).draft.text,draft.text);
+    assert.equal((await get('/api/studio/history?id='+draft.id)).items.length,3);
+  } finally {await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});studio.close();archive.close();await rm(dir,{recursive:true,force:true});}
+});

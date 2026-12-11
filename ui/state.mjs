@@ -8,7 +8,7 @@ export const initialState = {
 /** Pure UI transition. Network responses and DOM selections remain outside state. */
 export function transition(state = initialState, event = {}) {
   switch (event.type) {
-    case 'NAVIGATE': return ['docs', 'runs', 'compare', 'notes', 'search'].includes(event.view) ? { ...state, view: event.view } : state;
+    case 'NAVIGATE': return ['docs', 'runs', 'compare', 'notes', 'search', 'board'].includes(event.view) ? { ...state, view: event.view } : state;
     case 'SET_THEME': return ['dark', 'light'].includes(event.theme) ? { ...state, theme: event.theme } : state;
     case 'SELECT_DOC': return { ...state, view: 'docs', selectedDoc: event.id, queueId: event.queueId ?? null };
     case 'QUEUE_FILTER': return ['all','unread','read','pinned','changed','decisions'].includes(event.filter) ? {...state,queueFilter:event.filter} : state;

@@ -49,6 +49,8 @@ try {
       await page.screenshot({path:`${shots}${name}-${viewport.width}x${viewport.height}.png`,mask,maskColor:'#344239',animations:'disabled'});
     };
     await page.goto(origin);
+    await page.locator('#studio-toggle[aria-expanded="true"]').waitFor();
+    await page.locator('#studio-toggle').click();
     await page.getByTestId('doc-row').first().waitFor();
     await page.getByTestId('doc-row').first().click();
     const reader=page.locator('#reader');

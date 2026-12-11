@@ -3,6 +3,11 @@ import { prepareReader, setDensity, moveBlock, activeBlock, locateHeading, resto
 import { queueItems, queueShell } from './queue.mjs';
 import './reader.css';
 import './queue.css';
+import { mountWriting } from './studio.mjs';
+import { mountBoard } from './board.mjs';
+import './studio.css';
+import './board.css';
+import './studio-shell.css';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -23,6 +28,118 @@ let currentAnnotations = [];
 let pendingNote = null;
 let searchParent = null;
 const workspace = $('#workspace');
+const writing=$('#studio-writing');
+const studioColumns=$('#studio-columns');
+const desktop=matchMedia('(min-width:1280px)');
+let writingPreference, writingController, pendingDraftId, studioMountKey, studioMountCount=0, queueExpanded=false;
+try {writingPreference=localStorage.getItem('tracebench.writing');}catch{}
+let studioCapability;
+const studioGet=()=>api('studio');
+const studioHistory=id=>api('studio/history',{id});
+async function studioAct(input) {
+  studioCapability ??= (await api('studio/session')).capability;
+  const url=new URL('/api/studio',location.origin);
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Tracebench-Studio':studioCapability},body:JSON.stringify(input)});
+  const payload=await response.json();
+  if (!response.ok) {
+    if(response.status===403) studioCapability=null;
+    throw Error(payload.error?.message ?? payload.error ?? 'Could not save locally');
+  }
+  return payload;
+}
+function studioSource() {
+  if(state.view==='docs' && currentDoc) return {type:'doc',id:currentDoc.id,title:currentDoc.title};
+  const span=state.view==='runs' && currentSpans.find(s=>s.id===state.selectedSpan);
+  return span ? {type:'span',id:span.id,runId:currentRun.id,title:span.label ?? currentRun.title} : null;
+}
+function setWriting(open) {
+  writingPreference=open?'open':'closed';
+  try{localStorage.setItem('tracebench.writing',writingPreference);}catch{}
+  syncStudio();
+}
+function applyQueueVisibility() {
+  studioColumns.dataset.queue=queueExpanded?'open':'closed';
+  $('#queue-toggle')?.setAttribute('aria-expanded',String(queueExpanded));
+}
+function syncStudio() {
+  const usable=['docs','runs','compare'].includes(state.view);
+  const open=usable && (writingPreference==='open' || (writingPreference!=='closed' && desktop.matches));
+  writing.hidden=!open;
+  studioColumns.dataset.writing=open?'open':'closed';
+  applyQueueVisibility();
+  const toggle=$('#studio-toggle');
+  toggle.hidden=!usable;
+  toggle.setAttribute('aria-expanded',String(open));
+  if (!open) return;
+  const next=studioSource();
+  const key=next ? `${next.type}:${next.id}` : 'scratchpad';
+  if (writingController?.setSource) {
+    if (studioMountKey!==key) writingController.setSource(next);
+    studioMountKey=key;
+    if(pendingDraftId) {writingController.openDraft?.(pendingDraftId);pendingDraftId=null;}
+    return;
+  }
+  if ((studioMountKey===key && !pendingDraftId)) return;
+  const mount=++studioMountCount;
+  studioMountKey=key;
+  writingController?.dispose?.();
+  writingController=null;
+  const selected=pendingDraftId;pendingDraftId=null;
+  Promise.resolve(mountWriting(writing,{source:next,draftId:selected,get:studioGet,history:studioHistory,act:studioAct,onSource:openStudioSource})).then(controller=>{
+    if(mount===studioMountCount) {writingController=controller; if(selected) controller?.openDraft?.(selected);}
+  }).catch(()=>{if(mount===studioMountCount) writing.textContent='The local writing pane could not be loaded.';});
+}
+async function openStudioDraft(id) {
+  pendingDraftId=id;
+  if(state.view==='board') await dispatch({type:'NAVIGATE',view:'docs'});
+  setWriting(true);
+}
+async function openStudioSource(ref) {
+  if (ref?.type==='doc') {
+    await dispatch({type:'SELECT_DOC',id:ref.id});
+    const reader=$('#reader');
+    const section=reader && $$('[data-section-key]',reader).find(el=>el.dataset.sectionKey===ref.sectionId);
+    if(section) { setReadingDensity('full',false); section.scrollIntoView({block:'center'}); }
+    else if(reader && ref.quote) {
+      const target=$$('[data-review-block]',reader).find(el=>el.textContent.includes(ref.quote));
+      if (target) {setReadingDensity('full',false); restoreBlock(reader,target.id);target.scrollIntoView({block:'center'});}
+    }
+  } else if(ref?.type==='span' && ref.runId) await dispatch({type:'SELECT_RUN',id:ref.runId,spanId:ref.id});
+}
+function makePinnedRef(root,base,selection) {
+  let selected=selectionAnchor(root,selection);
+  const node=selected && selection.rangeCount ? selection.getRangeAt(0).startContainer : null;
+  const block=node?.parentElement?.closest('[data-review-block]') ?? activeBlock(root) ?? root.querySelector('[data-review-block]');
+  if(!selected){
+    const range=document.createRange();range.selectNodeContents(block ?? root);
+    selected=quoteRange(root,range);
+  }
+  const sectionId=block?.closest('[data-reader-section]')?.dataset.sectionKey;
+  return {...base,quote:selected?.quote ?? '',...(sectionId?{sectionId}:{}),createdAt:new Date().toISOString()};
+}
+async function savePinnedRef(ref) {
+  if(!ref?.quote) return;
+  try {
+    await studioAct({action:'pin',kind:'quote',title:ref.title,body:ref.quote,sourceRef:ref,lane:'Inbox'});
+    setWriting(true);
+    if(writingController?.refresh) await writingController.refresh();
+    else { studioMountKey=null;syncStudio(); }
+    notice('Pinned with a source link.');
+  } catch(error) {notice(error.message);}
+}
+function addPinButton(after,root,base){
+  const button=document.createElement('button');
+  button.type='button';button.className='quote-pin';button.draggable=true;button.textContent='Pin to Notes';button.dataset.testid='studio-pin-source';
+  button.onpointerdown=e=>e.preventDefault();
+  button.onclick=()=>savePinnedRef(makePinnedRef(root,base(),window.getSelection()));
+  const drag=(event)=>{if(event.dataTransfer){
+    const ref=makePinnedRef(root,base(),window.getSelection());
+    if (ref.quote) {event.dataTransfer.setData('application/x-tracebench-quote',JSON.stringify(ref));event.dataTransfer.effectAllowed='copy';}
+  }};
+  button.ondragstart=drag;
+  root.ondragstart=drag;
+  after.after(button);
+}
 
 async function api(path, params, options) {
   const url = new URL(`/api/${path}`, location.origin);
@@ -50,7 +167,7 @@ async function dispatch(event) {
   } else state=next;
   const back=$('#reader-back');
   back.hidden=!state.history.length;
-  if (!back.hidden) back.textContent='← '+({docs:'Briefings',runs:'Runs',notes:'Notes',search:'Search',compare:'Compare'})[state.history.at(-1).state.view];
+  if (!back.hidden) back.textContent='← '+({docs:'Briefings',runs:'Runs',notes:'Notes',search:'Search',compare:'Compare',board:'Board'})[state.history.at(-1).state.view];
   await render();
   if (previous) restoreLocation(previous);
 }
@@ -141,7 +258,7 @@ function highlight(root, notes) {
 async function render() {
   const token = ++generation;
   notice();
-  const titles = { docs: 'Briefings', runs: 'Runs', compare: 'Compare', notes: 'Notes', search: 'Search' };
+  const titles = { docs: 'Briefings', runs: 'Runs', compare: 'Compare', notes: 'Notes', search: 'Search', board:'Board' };
   $('#page-title').textContent = titles[state.view];
   document.title = 'Tracebench';
   $$('[data-view]').forEach(button => { button.classList.toggle('active', button.dataset.view === state.view); button.setAttribute('aria-current', button.dataset.view === state.view ? 'page' : 'false'); });
@@ -153,6 +270,11 @@ async function render() {
     if (state.view === 'compare') await renderCompare(token);
     if (state.view === 'notes') await renderNotes(token);
     if (state.view === 'search') await renderSearch(token);
+    if (state.view === 'board') {
+      const board=document.createElement('div');workspace.replaceChildren(board);
+      await mountBoard(board,{get:studioGet,act:studioAct,onSource:openStudioSource,onDraft:openStudioDraft});
+    }
+    syncStudio();
   } catch (error) {
     if (token === generation) { notice(error.message); workspace.innerHTML = `${empty('The local archive could not be loaded. Make sure Tracebench is running.')}<button id="retry">Retry</button>`; $('#retry').onclick = render; }
   } finally { if (token === generation) workspace.setAttribute('aria-busy', 'false'); }
@@ -252,8 +374,10 @@ async function renderDocs(token) {
   const notes=result?.annotations ?? [];
   workspace.innerHTML=queueShell({items,signals:queue.signals,list:visibleQueue,active:activeQueue,docs,filter:state.queueFilter,doc:currentDoc,density:state.density,notes,showNotes:annotationHTML});
   bind('[data-queue-id]',el=>openQueueItem(items.find(i=>i.id.toLowerCase()===el.dataset.queueId)));
-  bind('[data-queue-filter]',el=>dispatch({type:'QUEUE_FILTER',filter:el.dataset.queueFilter}));
+  bind('[data-queue-filter]',el=>{queueExpanded=true;dispatch({type:'QUEUE_FILTER',filter:el.dataset.queueFilter});});
   $('#queue-filter').onchange=e=>dispatch({type:'QUEUE_FILTER',filter:e.target.value});
+  $('#queue-toggle').onclick=()=>{queueExpanded=!queueExpanded;applyQueueVisibility();};
+  applyQueueVisibility();
   const i=visibleQueue.findIndex(item=>item.id===activeQueue?.id);
   $('#prev-doc').onclick=()=>openQueueItem(visibleQueue[i-1]);
   $('#next-doc').onclick=()=>openQueueItem(visibleQueue[i+1]);
@@ -285,6 +409,7 @@ async function renderDocs(token) {
   $('#density-full').onclick=()=>setReadingDensity('full');
   $('#doc-note').onpointerdown=e=>e.preventDefault();
   $('#doc-note').onclick=noteFromReader;
+  addPinButton($('#doc-note'),reader,()=>({type:'doc',id:currentDoc.id,title:currentDoc.title}));
   bindNoteJumps();
 }
 
@@ -337,7 +462,7 @@ function bindRunDetail() {
   bind('[data-span]', el => {
     state = transition(state, { type: 'SELECT_SPAN', id: el.dataset.span });
     $('#run-detail').innerHTML = runDetailHTML({ run: currentRun, spans: currentSpans, annotations: currentAnnotations });
-    bindRunDetail();
+    bindRunDetail();syncStudio();
   }, $('#run-detail'));
   $$('[data-span-text]').forEach(root => highlight(root, currentAnnotations.filter(a => String(a.targetId) === root.dataset.spanText)));
   $$('[data-span-note]').forEach(el => { el.onpointerdown = e => e.preventDefault(); });
@@ -348,6 +473,11 @@ function bindRunDetail() {
     const anchor=selected ?? quoteRange(root,fallback);
     openNote('span',el.dataset.spanNote,anchor?.quote,anchor?.anchor,`run:${currentRun.id}/span:${el.dataset.spanNote}`);
   });
+  for(const el of $$('[data-span-note]')) {
+    const root=$$('[data-span-text]').find(target=>target.dataset.spanText===el.dataset.spanNote);
+    const span=currentSpans.find(item=>item.id===el.dataset.spanNote);
+    if(root) addPinButton(el,root,()=>({type:'span',id:span.id,runId:currentRun.id,title:span.label ?? currentRun.title}));
+  }
   bindNoteJumps($('#run-detail'));
   const selected = $$('.span').find(el => el.dataset.spanId === String(state.selectedSpan));
   selected?.scrollIntoView({ block: 'nearest' });
@@ -409,6 +539,15 @@ $('#theme').onclick = () => {
   render().then(()=>restoreLocation(place));
 };
 $('#reader-back').onclick=()=>dispatch({type:'BACK'});
+$('#studio-toggle').onclick=()=>setWriting(writing.hidden);
+desktop.addEventListener('change',syncStudio);
+writing.ondragover=e=>{if(e.dataTransfer?.types.includes('application/x-tracebench-quote')) e.preventDefault();};
+writing.ondrop=e=>{
+  const packed=e.dataTransfer?.getData('application/x-tracebench-quote');
+  if(!packed) return;
+  e.preventDefault();
+  try {const ref=JSON.parse(packed);if(['doc','span'].includes(ref?.type) && typeof ref.quote==='string') savePinnedRef(ref);}catch{}
+};
 const handoffDialog=$('#handoff-dialog');
 const handoffContent=$('#handoff-content');
 let handoffWatermark=null, handoffLoad=0;
@@ -473,6 +612,7 @@ function keyboard(event) {
   if (chord && event.key.toLowerCase()==='k') {event.preventDefault();dispatch({type:'NAVIGATE',view:'search'});return;}
   if (event.target?.closest('input,textarea,select,[contenteditable]') || chord) return;
   if (event.key==='/') {event.preventDefault();dispatch({type:'NAVIGATE',view:'search'});return;}
+  if (event.key===']' && !$('#studio-toggle').hidden) {event.preventDefault();setWriting(writing.hidden);return;}
   if (state.view==='docs') {
     const reader=$('#reader'), key=event.key.toLowerCase();
     if (event.altKey && ['ArrowLeft','ArrowRight'].includes(event.key)) {event.preventDefault();$(event.key==='ArrowLeft'?'#prev-doc':'#next-doc')?.click();return;}
