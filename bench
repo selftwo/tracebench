@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "${1:-}" in
+  start) shift; exec node bin/tracebench.mjs start "$@" ;;
+  *) exec node bin/tracebench.mjs "$@" ;;
+esac

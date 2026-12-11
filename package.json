@@ -1,0 +1,24 @@
+{
+  "name": "tracebench",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "tracebench": "bin/tracebench.mjs"
+  },
+  "scripts": {
+    "build": "vite build",
+    "bundle:offline": "node examples/compile.mjs && vite build --outDir examples/bundle",
+    "test": "node --test test/*.test.mjs",
+    "verify": "npm run build && npm test && node test/verify-flight.mjs"
+  },
+  "devDependencies": {
+    "markdown-it": "14.1.0",
+    "playwright": "1.62.1",
+    "vite": "7.3.8"
+  }
+}

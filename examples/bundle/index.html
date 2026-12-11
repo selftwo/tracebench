@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Tracebench</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('tracebench.theme')||'dark'}catch{}</script>
+  <script type="module" crossorigin src="/assets/index-CUw9j5Uh.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-B9BzZ0WG.css">
+</head>
+<body>
+<div class="shell">
+<aside class="rail">
+<a class="brand" href="#" aria-label="Tracebench home"><span class="brand-mark">≋</span> Tracebench</a>
+<div class="eyebrow">LOCAL EVIDENCE WORKBENCH</div>
+<nav aria-label="Workspace">
+<button data-view="docs" aria-label="Briefings"><span>▤</span> Briefings</button>
+<button data-view="runs" aria-label="Runs"><span>≡</span> Runs</button>
+<button data-view="compare" aria-label="Compare"><span>⇄</span> Compare <small id="compare-count">0 / 2</small></button>
+<button data-view="notes" aria-label="Notes"><span>✎</span> Notes</button>
+<button data-view="search" aria-label="Search"><span>⌕</span> Search <kbd>⌘ K</kbd></button>
+</nav>
+<div class="rail-bottom"><div class="offline"><i></i> Local only · no inference</div><button id="theme" aria-label="Toggle color theme">Switch theme</button><p id="health">Connecting to local archive…</p></div>
+</aside>
+<main>
+<header class="topbar"><div><div class="eyebrow">TRACEBENCH / WORKSPACE</div><h1 id="page-title">Briefings</h1></div><div class="top-actions"><button id="reader-back" hidden title="Back (Esc)">← Back</button><button id="agent-brief">Copy Agent Brief</button><a href="/api/export?format=md" download>Export Markdown</a><a href="/api/export?format=json" download>JSON</a></div></header>
+<div id="notice" role="status" aria-live="polite"></div>
+<section id="workspace" aria-label="Workspace content"></section>
+</main>
+</div>
+<dialog id="note-dialog"><form id="note-form"><div class="eyebrow">KEEP THE EVIDENCE</div><h2>Add an anchored note</h2><blockquote id="note-quote"></blockquote><label>Annotation type<select id="note-kind" name="kind"><option value="note">Note</option><option value="directive">Directive (( … ))</option><option value="freeze">Freeze</option><option value="question">Question</option><option value="bug">Bug</option><option value="keep">Keep</option></select></label><label>Tag<input id="note-tag" name="tag" list="tags" placeholder="e.g. repeatable_pattern" maxlength="80"><datalist id="tags"><option value="context_drift"><option value="orch_miss"><option value="silent_drop"><option value="ux_blindspot"><option value="repeatable_pattern"><option value="question"><option value="idea"></datalist></label><label>Note<textarea id="note-text" name="note" rows="5" placeholder="What does this show? What is still unknown?"></textarea></label><p class="muted">Saved locally. Review private material before sharing exports.</p><div class="dialog-actions"><button type="button" id="cancel-note">Cancel</button><button class="primary" type="submit">Save note</button></div></form></dialog>
+<dialog id="handoff-dialog" aria-labelledby="handoff-title"><h2 id="handoff-title">Agent brief</h2><p class="handoff-meta">Local preview of notes and decisions. Copy it when ready; nothing is sent or run.</p><p id="handoff-range" class="handoff-meta" role="status"></p><label>Format<select id="handoff-format"><option value="json">JSON</option><option value="md">Markdown</option></select></label><label>Brief<textarea id="handoff-content" rows="12" readonly></textarea></label><p id="handoff-message" role="status"></p><div class="dialog-actions"><button id="agent-brief-close">Close</button><button id="agent-brief-copy" class="primary">Copy Agent Brief</button></div></dialog>
+</body>
+</html>
