@@ -1,5 +1,5 @@
 export const initialState = {
-  view: 'docs', theme: 'dark', selectedDoc: null, selectedRun: null,
+  view: 'docs', theme: 'light', selectedDoc: null, selectedRun: null,
   selectedSpan: null, queueId: null, queueFilter: 'all', density: 'full', history: [],
   compareIds: [], query: '', offset: 0, limit: 40,
   filters: { model: '', provider: '', status: '', date: '', minMs: '', maxMs: '', kind: '', hasRetry: '', failureCode: '' }

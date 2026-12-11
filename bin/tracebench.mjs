@@ -35,15 +35,15 @@ Usage: ./bench [--json] <command>
   export --format md|json [--out FILE]
   export --handoff|--since-last [--format md|json] [--out FILE]
   pack --out NEW_DIRECTORY
-  suggest --draft ID --revision N --start N --end N --quote TEXT --replacement TEXT [--text WHY]
-  comment --kind margin_comment|research_reply|question_card [--draft ID] [--request ID] --text TEXT
+  suggest --draft ID --revision N --start N --end N --quote TEXT --replacement TEXT [--text WHY] [--elf ELF] [--color red|blue|amber] [--quote-ref REF]
+  comment --kind margin_comment|research_reply|question_card|margin_card [--draft ID] [--request ID] --text TEXT [--elf ELF] [--color red|blue|amber] [--quote TEXT] [--quote-ref REF]
   research-queue [--all]
   board [--draft ID]
 
 Exit codes: 0 success, 1 system failure, 2 usage, 3 unavailable/no match.`;
 const bad = m => { throw new BenchError('USAGE',m); };
 const absent = m => { throw new BenchError('NOT_FOUND',m); };
-const commands = {start:['port','demo'],health:[],ingest:['date','no-sessions','codex'],list:['kind','limit','offset','provider','model','status','date','min-ms','max-ms'],search:[],annotate:['type','id','anchor','quote','tag','note','kind','source-location'],export:['format','out','handoff','since-last'],pack:['out'],suggest:['draft','revision','start','end','quote','replacement','text'],comment:['kind','draft','request','text'],'research-queue':['all'],board:['draft']};
+const commands = {start:['port','demo'],health:[],ingest:['date','no-sessions','codex'],list:['kind','limit','offset','provider','model','status','date','min-ms','max-ms'],search:[],annotate:['type','id','anchor','quote','tag','note','kind','source-location'],export:['format','out','handoff','since-last'],pack:['out'],suggest:['draft','revision','start','end','quote','replacement','text','elf','color','quote-ref'],comment:['kind','draft','request','text','elf','color','quote','quote-ref'],'research-queue':['all'],board:['draft']};
 const studioCommands=new Set(['suggest','comment','research-queue','board']);
 const argv=process.argv.slice(2);
 const jsonMode=argv.slice(0,argv.indexOf('--')<0 ? undefined : argv.indexOf('--')).includes('--json');
@@ -62,7 +62,7 @@ async function pack(destination,studioPath) {
   catch(e) { if(e.code==='EEXIST') bad('Pack requires a new destination directory'); throw e; }
   try {
     for (const name of ['bin','lib','data','data/local']) await mkdir(join(out,name),{mode:0o700});
-    for (const name of ['bench','bin/tracebench.mjs','lib/store.mjs','lib/server.mjs','lib/studio.mjs','skill.md']) await copyFile(join(root,name),join(out,name));
+    for (const name of ['bench','bin/tracebench.mjs','bin/tracebench-mcp.mjs','lib/store.mjs','lib/server.mjs','lib/studio.mjs','skill.md']) await copyFile(join(root,name),join(out,name));
     await cp(join(root,'docs'),join(out,'docs'),{recursive:true});
     await cp(dist,join(out,'dist'),{recursive:true});
     await store.save(join(out,'data','local','tracebench.db'));
@@ -165,13 +165,13 @@ async function runStudioCommand(cmd,v,path) {
   let record;
   if (cmd==='suggest') {
     if (!v.draft || v.quote==null || v.replacement==null) bad('Suggest requires --draft, --revision, --start, --end, --quote and --replacement');
-    record={kind:'suggestion',draftId:v.draft,baseRevision:number('revision'),start:number('start'),end:number('end'),quote:v.quote,replacement:v.replacement,text:v.text ?? 'Proposed edit'};
+    record={kind:'suggestion',draftId:v.draft,baseRevision:number('revision'),start:number('start'),end:number('end'),quote:v.quote,replacement:v.replacement,text:v.text ?? 'Proposed edit',elf:v.elf,color:v.color,quoteRef:v['quote-ref']};
   }
   if (cmd==='comment') {
     const kind=v.kind ?? 'margin_comment';
-    if (!['margin_comment','research_reply','question_card'].includes(kind) || !v.text?.trim()) bad('Comment requires a margin kind and --text');
+    if (!['margin_comment','research_reply','question_card','margin_card'].includes(kind) || !v.text?.trim()) bad('Comment requires a margin kind and --text');
     if (kind==='research_reply' && !v.request) bad('A research reply requires --request');
-    record={kind,draftId:v.draft,requestId:v.request,text:v.text};
+    record={kind,draftId:v.draft,requestId:v.request,text:v.text,elf:v.elf,color:v.color,quote:v.quote,quoteRef:v['quote-ref']};
   }
   const {openStudio}=await import('../lib/studio.mjs');
   const studio=openStudio(path,{human:false});

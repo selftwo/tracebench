@@ -34,8 +34,20 @@ The browser reads static assets from a loopback-only Node server and calls a sma
 | --- | --- |
 | Reader, review queue, trace comparison, writing pane and board | `ui/` |
 | Loopback HTTP, SQLite, import adapters | `lib/` |
-| CLI and launcher | `bin/tracebench.mjs`, `bench` |
+| CLI, local MCP server, and launcher | `bin/tracebench.mjs`, `bin/tracebench-mcp.mjs`, `bench` |
 | Fictional archive and prebuilt browser assets | `examples/` |
+
+## Local MCP server (zero dependencies)
+
+Connect Claude Code, Codex, or any stdio JSON-RPC 2.0 MCP client with one command:
+
+```sh
+claude mcp add tracebench -- node /path/to/tracebench/bin/tracebench-mcp.mjs
+```
+
+Or add to any `mcpServers` JSON config: `{"tracebench":{"command":"node","args":["/path/to/tracebench/bin/tracebench-mcp.mjs"]}}`.
+
+The MCP server exposes read-only archive/draft tools and margin collaboration tools (`tracebench_post_margin_note`, `tracebench_propose_edit_mark`, `tracebench_add_margin_card`). It opens the studio store with `human: false` and exposes zero tools that write or overwrite human draft prose.
 
 ## Runtime versus development packages
 

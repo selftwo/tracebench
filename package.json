@@ -8,7 +8,8 @@
     "node": ">=24"
   },
   "bin": {
-    "tracebench": "bin/tracebench.mjs"
+    "tracebench": "bin/tracebench.mjs",
+    "tracebench-mcp": "bin/tracebench-mcp.mjs"
   },
   "scripts": {
     "build": "vite build",

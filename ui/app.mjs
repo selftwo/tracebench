@@ -16,7 +16,7 @@ const ms = value => value === null || value === undefined || !Number.isFinite(Nu
 const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Date unavailable';
 let savedDensities={};
 try { savedDensities=JSON.parse(localStorage.getItem('tracebench.densities') ?? '{}') || {}; } catch { /* Optional. */ }
-let state = { ...initialState, theme: document.documentElement.dataset.theme };
+let state = { ...initialState, theme: document.documentElement.dataset.theme || 'light' };
 let generation = 0;
 let visibleQueue = [];
 let currentDoc = null;
@@ -31,14 +31,14 @@ const workspace = $('#workspace');
 const writing=$('#studio-writing');
 const studioColumns=$('#studio-columns');
 const desktop=matchMedia('(min-width:1280px)');
-let writingPreference, writingController, pendingDraftId, studioMountKey, studioMountCount=0, queueExpanded=false;
+let writingPreference, writingController, pendingDraftId, studioMountKey, studioMountCount=0, queueExpanded=false, rambleMode=false;
 try {writingPreference=localStorage.getItem('tracebench.writing');}catch{}
 let studioCapability;
 const studioGet=()=>api('studio');
 const studioHistory=id=>api('studio/history',{id});
-async function studioAct(input) {
+async function studioPost(endpoint, input) {
   studioCapability ??= (await api('studio/session')).capability;
-  const url=new URL('/api/studio',location.origin);
+  const url=new URL(endpoint,location.origin);
   const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Tracebench-Studio':studioCapability},body:JSON.stringify(input)});
   const payload=await response.json();
   if (!response.ok) {
@@ -46,6 +46,25 @@ async function studioAct(input) {
     throw Error(payload.error?.message ?? payload.error ?? 'Could not save locally');
   }
   return payload;
+}
+const studioAct=input=>studioPost('/api/studio',input);
+const studioElf=input=>studioPost('/api/studio/elf',input);
+function syncThemeLabel() {
+  const dark=state.theme==='dark';
+  const name=$('#theme-name');
+  if(name) name.textContent=dark?'Warm Charcoal':'Paper & Ink';
+  const btn=$('#theme');
+  if(btn) btn.textContent=dark?'Paper & Ink':'Warm Charcoal';
+}
+function setRamble(next) {
+  rambleMode=Boolean(next);
+  document.documentElement.dataset.ramble=rambleMode?'on':'off';
+  if (rambleMode) {
+    if (!['docs','runs','compare'].includes(state.view)) dispatch({type:'NAVIGATE',view:'docs'});
+    setWriting(true);
+    writingController?.focus?.();
+  }
+  writingController?.setRamble?.(rambleMode);
 }
 function studioSource() {
   if(state.view==='docs' && currentDoc) return {type:'doc',id:currentDoc.id,title:currentDoc.title};
@@ -85,7 +104,7 @@ function syncStudio() {
   writingController?.dispose?.();
   writingController=null;
   const selected=pendingDraftId;pendingDraftId=null;
-  Promise.resolve(mountWriting(writing,{source:next,draftId:selected,get:studioGet,history:studioHistory,act:studioAct,onSource:openStudioSource})).then(controller=>{
+  Promise.resolve(mountWriting(writing,{source:next,draftId:selected,get:studioGet,history:studioHistory,act:studioAct,runElf:studioElf,ramble:rambleMode,onRamble:setRamble,onSource:openStudioSource})).then(controller=>{
     if(mount===studioMountCount) {writingController=controller; if(selected) controller?.openDraft?.(selected);}
   }).catch(()=>{if(mount===studioMountCount) writing.textContent='The local writing pane could not be loaded.';});
 }
@@ -157,6 +176,7 @@ function locationSnapshot() {
     expanded:reader ? $$('[data-reader-section]',reader).filter(el=>el.dataset.expanded==='true').map(el=>el.dataset.readerSection):[]};
 }
 async function dispatch(event) {
+  if (event.type==='NAVIGATE' && !['docs','runs','compare'].includes(event.view) && rambleMode) setRamble(false);
   const before=state, previous=event.type==='BACK' ? state.history.at(-1) : null;
   if (event.type==='BACK' && !previous) return;
   let next=transition(state,event);
@@ -534,10 +554,12 @@ $('.brand').onclick = event => { event.preventDefault(); dispatch({ type: 'NAVIG
 $('#theme').onclick = () => {
   state = transition(state, { type: 'SET_THEME', theme: state.theme === 'dark' ? 'light' : 'dark' });
   document.documentElement.dataset.theme = state.theme;
+  syncThemeLabel();
   try { localStorage.setItem('tracebench.theme', state.theme); } catch { /* Reader still works without storage. */ }
   const place=locationSnapshot();
   render().then(()=>restoreLocation(place));
 };
+syncThemeLabel();
 $('#reader-back').onclick=()=>dispatch({type:'BACK'});
 $('#studio-toggle').onclick=()=>setWriting(writing.hidden);
 desktop.addEventListener('change',syncStudio);
@@ -613,6 +635,7 @@ function keyboard(event) {
   if (event.target?.closest('input,textarea,select,[contenteditable]') || chord) return;
   if (event.key==='/') {event.preventDefault();dispatch({type:'NAVIGATE',view:'search'});return;}
   if (event.key===']' && !$('#studio-toggle').hidden) {event.preventDefault();setWriting(writing.hidden);return;}
+  if (!event.altKey && event.key.toLowerCase()==='r') {event.preventDefault();setRamble(!rambleMode);return;}
   if (state.view==='docs') {
     const reader=$('#reader'), key=event.key.toLowerCase();
     if (event.altKey && ['ArrowLeft','ArrowRight'].includes(event.key)) {event.preventDefault();$(event.key==='ArrowLeft'?'#prev-doc':'#next-doc')?.click();return;}

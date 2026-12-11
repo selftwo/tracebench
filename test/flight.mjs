@@ -79,10 +79,11 @@ try {
     await page.getByRole('button',{name:'Save note',exact:true}).click();
     await reader.locator('mark').first().waitFor();
     if (viewport.width===1280) {
+      assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
       await page.getByRole('button',{name:'Toggle color theme'}).click();
-      assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+      assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
       await page.reload();
-      assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+      assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
       await reader.locator('mark').first().waitFor();
     }
     await page.keyboard.press('Meta+k');

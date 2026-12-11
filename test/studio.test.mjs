@@ -32,7 +32,7 @@ function fixture(t) {
 test('studio preserves exact synthetic draft text, source and revisions across reopen', t => {
   const f = fixture(t);
   const studio = f.open({human:true});
-  assert.deepEqual(studio.snapshot(), {drafts:[], cards:[], items:[], requests:[]});
+  assert.deepEqual(studio.snapshot(), {drafts:[], cards:[], items:[], requests:[], pins:[], prefs:{}});
   const draft = studio.human({...newDraft, sourceRef:{...source, privatePath:'/synthetic/private'}}).draft;
   keys(draft, 'id title kind text revision sourceRef updatedAt');
   assert.equal(draft.revision, 1);
@@ -67,7 +67,7 @@ test('studio board orders explicit ranks and custom lanes; promotion is private 
   const custom = pin({lane:'Illustrations', kind:'figure'});
   const ready = pin({lane:'Ready'});
   const developing = pin({lane:'Developing'});
-  keys(first, 'id kind title body sourceRef lane rank tags status draftId updatedAt');
+  keys(first, 'id kind title body sourceRef lane rank tags status draftId x y sketch updatedAt');
   assert.deepEqual([first.lane, first.rank, first.status, first.tags, first.draftId], ['Inbox',0,'open',['idea','later'],null]);
   assert.deepEqual(studio.snapshot().cards.map(c => c.id), [first,second,developing,ready,custom].map(c => c.id));
   const moved = studio.human({action:'moveCard', id:second.id, lane:'Inbox', rank:-0.5}).card;
@@ -96,7 +96,7 @@ test('agent margin work leaves draft/history unchanged and answers only a linked
   assert.throws(() => agent.human({...newDraft, human:true}), code('FORBIDDEN'));
   assert.throws(() => save(agent, draft, 'agent prose'), code('FORBIDDEN'));
   const item = suggest(agent, draft);
-  keys(item, 'id kind draftId requestId text replacement baseRevision start end quote status updatedAt');
+  keys(item, 'id kind draftId requestId text replacement baseRevision start end quote status elf color quoteRef updatedAt');
   assert.equal(item.status, 'pending');
   agent.margin({kind:'margin_comment', requestId:request.id, text:'An imaginary annotation'});
   assert.equal(studio.snapshot().requests[0].status, 'pending');

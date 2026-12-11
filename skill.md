@@ -28,9 +28,19 @@ node bin/tracebench.mjs --json export --handoff [--format md|json] [--out PATH]
 node bin/tracebench.mjs --json pack --out DIRECTORY
 node bin/tracebench.mjs --json board [--draft ID]
 node bin/tracebench.mjs --json research-queue [--all]
-node bin/tracebench.mjs --json suggest --draft ID --revision N --start N --end N --quote TEXT --replacement TEXT [--text WHY]
-node bin/tracebench.mjs --json comment [--kind margin_comment|research_reply|question_card] [--draft ID] [--request ID] --text TEXT
+node bin/tracebench.mjs --json suggest --draft ID --revision N --start N --end N --quote TEXT --replacement TEXT [--text WHY] [--elf trimmer|first_reader|devils_advocate|fact_checker|architect] [--color red|blue|amber] [--quote-ref REF]
+node bin/tracebench.mjs --json comment [--kind margin_comment|research_reply|question_card|margin_card] [--draft ID] [--request ID] --text TEXT [--elf ELF] [--color red|blue|amber] [--quote TEXT] [--quote-ref REF]
 ```
+
+## Local MCP Server (stdio JSON-RPC 2.0)
+
+Zero external dependencies (Node 24+). Add to your agent client in one line:
+
+```sh
+claude mcp add tracebench -- node /path/to/tracebench/bin/tracebench-mcp.mjs
+```
+
+Tools exposed (read & margin-only — zero prose-write tools): `tracebench_list_queue`, `tracebench_read_briefing`, `tracebench_list_runs`, `tracebench_read_trace`, `tracebench_list_drafts`, `tracebench_read_draft`, `tracebench_list_board`, `tracebench_post_margin_note`, `tracebench_propose_edit_mark`, `tracebench_add_margin_card`.
 
 ## Response Envelope & Exit Codes
 

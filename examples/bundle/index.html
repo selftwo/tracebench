@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
+<meta name="color-scheme" content="light dark">
 <title>Tracebench</title>
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('tracebench.theme')||'dark'}catch{}</script>
-  <script type="module" crossorigin src="/assets/index-Dgpbebms.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-DchZvJZ2.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('tracebench.theme')||'light'}catch{}</script>
+  <script type="module" crossorigin src="/assets/index-CTpbgchj.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-5IC1LIis.css">
 </head>
 <body>
 <div class="shell">
@@ -22,7 +22,7 @@
 <button data-view="board" aria-label="Board"><span>◫</span> Board</button>
 <button data-view="search" aria-label="Search"><span>⌕</span> Search <kbd>⌘ K</kbd></button>
 </nav>
-<div class="rail-bottom"><div class="offline"><i></i> Local only · no inference</div><button id="theme" aria-label="Toggle color theme">Switch theme</button><p id="health">Connecting to local archive…</p></div>
+<div class="rail-bottom"><div class="offline"><i></i> Local only · no inference</div><span id="theme-name" class="theme-name">Paper &amp; Ink</span><button id="theme" aria-label="Toggle color theme">Warm Charcoal</button><p id="health">Connecting to local archive…</p></div>
 </aside>
 <main>
 <header class="topbar"><div><div class="eyebrow">TRACEBENCH / WORKSPACE</div><h1 id="page-title">Briefings</h1></div><div class="top-actions"><button id="reader-back" hidden title="Back (Esc)">← Back</button><button id="studio-toggle" title="Toggle writing pane (])" aria-expanded="false">Writing</button><button id="agent-brief">Copy Agent Brief</button><a href="/api/export?format=md" download>Export Markdown</a><a href="/api/export?format=json" download>JSON</a></div></header>
