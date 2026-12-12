@@ -1,4 +1,7 @@
-const DEFAULT_LANES = ['Inbox', 'Developing', 'Ready'];
+import { cardsInLane, defaultCardPos, downloadLocalFile, exportBoardMarkdown, getLanes, sanitizeSvg } from './board-helpers.mjs';
+import { clampWithRubberband, plural } from './format.mjs';
+import { createConfirmButton } from './vendor/craft-kit/confirm-button.js';
+
 const PIN_KINDS = ['quote', 'figure', 'question', 'research_reply'];
 const FIGURE_STATUSES = ['idea', 'sketched', 'final'];
 const QUOTE_MIME = 'application/x-tracebench-quote';
@@ -9,8 +12,6 @@ const ELF_NAMES = {
   fact_checker: '✓ The Fact-Checker',
   architect: '◫ The Architect',
 };
-const SAFE_SVG_TAGS = new Set(['svg', 'g', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'path', 'text', 'tspan']);
-const SAFE_SVG_ATTRS = new Set(['viewbox', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points', 'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-size', 'text-anchor', 'transform', 'dominant-baseline', 'font-family']);
 
 const esc = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -30,109 +31,6 @@ const parseTags = (raw) =>
 const isAgentCard = (card) =>
   card.kind === 'research_reply' || card.kind === 'question';
 
-function sanitizeSvg(raw) {
-  const trimmed = String(raw ?? '').trim();
-  if (!/^<svg[\s>]/i.test(trimmed) || typeof DOMParser === 'undefined') return null;
-  try {
-    const parsed = new DOMParser().parseFromString(trimmed, 'image/svg+xml');
-    const svg = parsed.documentElement;
-    if (!svg || svg.tagName.toLowerCase() !== 'svg' || parsed.querySelector('parsererror')) return null;
-    const cleanNode = (node) => {
-      if (node.nodeType === 3) return document.createTextNode(node.textContent || '');
-      if (node.nodeType !== 1) return null;
-      const tag = node.tagName.toLowerCase();
-      if (!SAFE_SVG_TAGS.has(tag)) return null;
-      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-      for (const attr of node.attributes) {
-        const name = attr.name.toLowerCase();
-        if (SAFE_SVG_ATTRS.has(name) && !/url\s*\(|javascript:/i.test(attr.value)) {
-          el.setAttribute(attr.name, attr.value);
-        }
-      }
-      for (const child of node.childNodes) {
-        const cleaned = cleanNode(child);
-        if (cleaned) el.appendChild(cleaned);
-      }
-      return el;
-    };
-    const safe = cleanNode(svg);
-    if (!safe) return null;
-    if (!safe.getAttribute('viewBox') && !safe.getAttribute('width')) safe.setAttribute('viewBox', '0 0 240 120');
-    return safe.outerHTML;
-  } catch {
-    return null;
-  }
-}
-
-function getLanes(cards) {
-  const seen = new Set(DEFAULT_LANES);
-  const custom = [];
-  for (const card of cards) {
-    const lane = card.lane || 'Inbox';
-    if (!seen.has(lane)) {
-      seen.add(lane);
-      custom.push(lane);
-    }
-  }
-  return [...DEFAULT_LANES, ...custom];
-}
-
-function cardsInLane(cards, lane) {
-  return cards
-    .filter((c) => (c.lane || 'Inbox') === lane)
-    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-}
-
-function defaultCardPos(card, lanes, allCards) {
-  if (Number.isFinite(card.x) && Number.isFinite(card.y)) return { x: card.x, y: card.y };
-  const lane = card.lane || 'Inbox';
-  const laneIdx = Math.max(0, lanes.indexOf(lane));
-  const list = cardsInLane(allCards, lane);
-  const idx = Math.max(0, list.findIndex((c) => c.id === card.id));
-  return { x: 28 + laneIdx * 320, y: 28 + idx * 235 };
-}
-
-function downloadLocalFile(filename, content, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-function exportBoardMarkdown(snapshot) {
-  const cards = snapshot.cards ?? [];
-  const lanes = getLanes(cards);
-  const lines = ['# Studio Board', ''];
-  for (const lane of lanes) {
-    lines.push(`## ${lane}`, '');
-    const list = cardsInLane(cards, lane);
-    if (!list.length) {
-      lines.push('_Empty_', '');
-      continue;
-    }
-    for (const card of list) {
-      const meta = [card.kind];
-      if (card.kind === 'figure' && card.status) meta.push(card.status);
-      if (Array.isArray(card.tags) && card.tags.length) {
-        meta.push(card.tags.map((t) => `#${t}`).join(' '));
-      }
-      lines.push(`### ${card.title || 'Untitled'} (${meta.join(' · ')})`);
-      if (card.body) lines.push('', card.body);
-      if (card.sketch) lines.push('', '```', card.sketch, '```');
-      if (card.sourceRef?.title || card.sourceRef?.id) {
-        lines.push('', `> Source: ${card.sourceRef.title || card.sourceRef.id}`);
-      }
-      lines.push('');
-    }
-  }
-  return lines.join('\n');
-}
-
 export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
   let snapshot = await get();
   let editingId = null;
@@ -147,6 +45,8 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
   let panX = 0;
   let panY = 0;
   let pointerOp = null;
+  let activePointerId = null;
+  let confirmButtons = [];
 
   const cardsWithDrafts = () => (snapshot.cards ?? []).map((card) => {
     if (!['prose', 'ramble', 'reflection'].includes(card.kind)) return card;
@@ -202,7 +102,7 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
     const figureCls = card.kind === 'figure' ? ' board-card-figure' : '';
     const selectedCls = isSelected ? ' board-card-selected' : '';
     const canvasCls = canvasPos ? ' board-canvas-card' : '';
-    const styleAttr = canvasPos ? ` style="left:${canvasPos.x}px;top:${canvasPos.y}px;"` : '';
+    const styleAttr = canvasPos ? ` style="transform:translate3d(${canvasPos.x}px,${canvasPos.y}px,0);"` : '';
     const tags = Array.isArray(card.tags) ? card.tags : [];
     const figureStatus =
       card.kind === 'figure'
@@ -280,7 +180,8 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
         <div class="board-card-actions">
           <button type="button" data-board-action="edit" data-card-id="${esc(card.id)}">Edit</button>
           ${draftBtn}
-          ${card.draftId ? '' : `<button type="button" class="primary" data-board-action="promote" data-card-id="${esc(card.id)}">Promote</button>`}
+          ${card.draftId ? '' : `<button type="button" data-board-action="promote" data-card-id="${esc(card.id)}">Promote</button>`}
+          ${(card.lane || 'Inbox') !== 'Archived' ? `<span class="board-card-confirm-slot" data-confirm-archive="${esc(card.id)}"></span>` : ''}
         </div>
       </div>
       ${editForm}
@@ -361,7 +262,7 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
             </div>
           </div>
           <div class="board-canvas-viewport" data-testid="board-canvas" data-board-canvas>
-            <div class="board-canvas-stage" data-board-stage style="transform:translate(${panX}px,${panY}px);">
+            <div class="board-canvas-stage" data-board-stage style="transform:translate3d(${panX}px,${panY}px,0);">
               ${cards.length
                 ? cards.map((c, idx) => renderCard(c, lanes, idx, cards.length, { canvasPos: defaultCardPos(c, lanes, cards) })).join('')
                 : '<div class="board-canvas-empty">Pin a quote, note, or figure card to arrange it spatially here.</div>'}
@@ -387,11 +288,13 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
           })
           .join('')}</div>`;
 
+    for (const btn of confirmButtons) btn.destroy();
+    confirmButtons = [];
     root.innerHTML = `<div class="board-shell" data-testid="studio-board" data-board-mode="${esc(boardMode)}">
       <div class="board-toolbar">
         <div class="board-toolbar-title">
           <h2>Studio Board</h2>
-          <span class="badge">${cards.length} cards</span>
+          <span class="badge">${plural(cards.length, 'card', 'cards')}</span>
           <div class="board-mode-toggle" role="group" aria-label="Board view mode">
             <button type="button" data-board-action="set-mode" data-mode="lanes" data-testid="board-mode-lanes" aria-pressed="${boardMode === 'lanes'}">Lanes</button>
             <button type="button" data-board-action="set-mode" data-mode="canvas" data-testid="board-mode-canvas" aria-pressed="${boardMode === 'canvas'}">Spatial Canvas</button>
@@ -402,7 +305,7 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
             Weave Selected → New Draft${selCount ? ` (${selCount})` : ''}
           </button>
           ${selCount ? `<button type="button" data-board-action="clear-selection">Clear (${selCount})</button>` : ''}
-          <button type="button" class="primary" data-testid="board-add" data-board-action="toggle-add">
+          <button type="button" class="${selCount >= 2 ? '' : 'primary'}" data-testid="board-add" data-board-action="toggle-add">
             ${showAdd ? 'Close' : '+ Pin Card'}
           </button>
           <button type="button" data-board-action="export-md">Export MD</button>
@@ -414,11 +317,26 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
       ${mainSurface}
       ${renderAgentMargin()}
     </div>`;
+    for (const slot of root.querySelectorAll('[data-confirm-archive]')) {
+      const id = slot.dataset.confirmArchive;
+      const ctrl = createConfirmButton({
+        container: slot,
+        label: 'Archive',
+        armedLabel: 'Confirm archive',
+        armDurationMs: 4000,
+        tone: 'danger',
+        onConfirm: () => {
+          void runAction({ action: 'moveCard', id, lane: 'Archived', position: 0 });
+        },
+      });
+      if (ctrl.element) ctrl.element.dataset.testid = 'board-archive-confirm';
+      confirmButtons.push(ctrl);
+    }
   }
 
-  // Pointer drag-and-drop & canvas pan in Spatial Canvas mode
+  // Compositor-only pointer drag-and-drop & canvas pan with multi-touch guard + Apple rubber-banding
   root.addEventListener('pointerdown', (e) => {
-    if (boardMode !== 'canvas' || e.button !== 0) return;
+    if (boardMode !== 'canvas' || e.button !== 0 || activePointerId !== null) return;
     const interactive = e.target.closest('button,input,select,textarea,label,a,form');
     if (interactive) return;
     const cardEl = e.target.closest('.board-canvas-card');
@@ -429,47 +347,85 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
       const card = cards.find((c) => c.id === id);
       if (!card) return;
       const startPos = defaultCardPos(card, lanes, cards);
-      pointerOp = { type: 'card', id, cardEl, startClientX: e.clientX, startClientY: e.clientY, startX: startPos.x, startY: startPos.y, x: startPos.x, y: startPos.y, moved: false };
+      const stageEl = root.querySelector('[data-board-stage]');
+      const stageW = stageEl?.clientWidth || 2400;
+      const stageH = stageEl?.clientHeight || 1600;
+      const cardW = cardEl.offsetWidth || 292;
+      const cardH = cardEl.offsetHeight || 180;
+      activePointerId = e.pointerId;
+      pointerOp = {
+        type: 'card',
+        id,
+        cardEl,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startX: startPos.x,
+        startY: startPos.y,
+        x: startPos.x,
+        y: startPos.y,
+        maxX: Math.max(0, stageW - cardW),
+        maxY: Math.max(0, stageH - cardH),
+        stageW,
+        stageH,
+        moved: false,
+      };
+      cardEl.classList.remove('board-card-snapping');
       cardEl.classList.add('board-card-dragging');
+      cardEl.style.transform = `translate3d(${startPos.x}px,${startPos.y}px,0) scale(1.015)`;
       cardEl.setPointerCapture?.(e.pointerId);
       return;
     }
     const viewport = e.target.closest('[data-board-canvas]');
     if (viewport) {
-      pointerOp = { type: 'pan', viewport, startClientX: e.clientX, startClientY: e.clientY, startPanX: panX, startPanY: panY };
+      activePointerId = e.pointerId;
+      pointerOp = {
+        type: 'pan',
+        viewport,
+        stageEl: root.querySelector('[data-board-stage]'),
+        panLabelEl: root.querySelector('[data-canvas-pan-label]'),
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPanX: panX,
+        startPanY: panY,
+      };
       viewport.classList.add('is-panning');
       viewport.setPointerCapture?.(e.pointerId);
     }
   });
 
   root.addEventListener('pointermove', (e) => {
-    if (!pointerOp) return;
+    if (!pointerOp || e.pointerId !== activePointerId) return;
     const dx = e.clientX - pointerOp.startClientX;
     const dy = e.clientY - pointerOp.startClientY;
     if (pointerOp.type === 'card') {
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) pointerOp.moved = true;
-      pointerOp.x = Math.max(0, Math.round(pointerOp.startX + dx));
-      pointerOp.y = Math.max(0, Math.round(pointerOp.startY + dy));
-      pointerOp.cardEl.style.left = `${pointerOp.x}px`;
-      pointerOp.cardEl.style.top = `${pointerOp.y}px`;
+      const rx = clampWithRubberband(pointerOp.startX + dx, 0, pointerOp.maxX, pointerOp.stageW);
+      const ry = clampWithRubberband(pointerOp.startY + dy, 0, pointerOp.maxY, pointerOp.stageH);
+      pointerOp.x = Math.round(rx.clamped);
+      pointerOp.y = Math.round(ry.clamped);
+      pointerOp.cardEl.style.transform = `translate3d(${rx.pos}px,${ry.pos}px,0) scale(1.015)`;
     } else if (pointerOp.type === 'pan') {
       panX = Math.round(pointerOp.startPanX + dx);
       panY = Math.round(pointerOp.startPanY + dy);
-      const stage = root.querySelector('[data-board-stage]');
-      if (stage) stage.style.transform = `translate(${panX}px,${panY}px)`;
-      const label = root.querySelector('[data-canvas-pan-label]');
-      if (label) label.textContent = `Pan: ${panX}, ${panY}`;
+      if (pointerOp.stageEl) pointerOp.stageEl.style.transform = `translate3d(${panX}px,${panY}px,0)`;
+      if (pointerOp.panLabelEl) pointerOp.panLabelEl.textContent = `Pan: ${panX}, ${panY}`;
     }
   });
 
-  const finishPointer = async () => {
-    if (!pointerOp) return;
+  const finishPointer = async (e) => {
+    if (!pointerOp || (e?.pointerId != null && e.pointerId !== activePointerId)) return;
     const op = pointerOp;
+    const cancelled = e?.type === 'pointercancel';
     pointerOp = null;
+    activePointerId = null;
     if (op.type === 'card') {
       op.cardEl.classList.remove('board-card-dragging');
-      if (op.moved) {
-        await runAction({ action: 'positionCard', id: op.id, x: op.x, y: op.y });
+      op.cardEl.classList.add('board-card-snapping');
+      const finalX = cancelled ? op.startX : op.x;
+      const finalY = cancelled ? op.startY : op.y;
+      op.cardEl.style.transform = `translate3d(${finalX}px,${finalY}px,0)`;
+      if (!cancelled && op.moved) {
+        await runAction({ action: 'positionCard', id: op.id, x: finalX, y: finalY });
       }
     } else if (op.type === 'pan') {
       op.viewport.classList.remove('is-panning');
@@ -510,7 +466,7 @@ export async function mountBoard(root, { get, act, onSource, onDraft } = {}) {
       const res = await runAction({ action: 'weaveDraft', cardIds: [...selectedIds] });
       if (res?.draft?.id) {
         selectedIds.clear();
-        status = `Woven ${res.pins?.length ?? 0} reference clips into a clean new draft.`;
+        status = `Woven ${plural(res.pins?.length ?? 0, 'reference clip', 'reference clips')} into a clean new draft.`;
         render();
         if (onDraft) onDraft(res.draft.id);
       }

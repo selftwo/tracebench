@@ -1,0 +1,14 @@
+{
+  "package": "@craft-kit/*",
+  "version": "0.3.0",
+  "sourceCommit": "ddc84c7",
+  "syncedAt": "2026-12-12T03:36:54.736Z",
+  "files": [
+    "tokens.css",
+    "editorial.css",
+    "density-motion.css",
+    "primitives.css",
+    "confirm-button.js",
+    "decision-card.js"
+  ]
+}

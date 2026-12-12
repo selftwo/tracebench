@@ -1,4 +1,7 @@
 import { detectEditorial, diffWords, editorialSegments, proposalIsCurrent } from './editorial.mjs';
+import { formatDate, plural } from './format.mjs';
+import { createConfirmButton } from './vendor/craft-kit/confirm-button.js';
+import { createDecisionCard } from './vendor/craft-kit/decision-card.js';
 
 export const ELF_LIST = Object.freeze([
   { id: 'trimmer', name: 'The Trimmer', glyph: '✂', accent: 'terracotta', role: 'Cuts bloat, repetition & filler' },
@@ -29,7 +32,7 @@ function diffHTML(beforeText, afterText) {
     return esc(op.text);
   }).join('');
   return {
-    summary: `+${addedWords} words · −${removedWords} words`,
+    summary: `+${plural(addedWords, 'word', 'words')} · −${plural(removedWords, 'word', 'words')}`,
     html: `<div class="studio-diff-text" data-testid="studio-diff-text">${body}</div>`,
   };
 }
@@ -52,7 +55,12 @@ export function mountWriting(root, {
   }
   if (draftId) session.selected = draftId;
   let snapshot = empty(), disposed = false, pending = false, notice = '', history = null, historyFor = null;
-  let selectedHint = null, rambleMode = Boolean(ramble), activeElfHalo = null, haloTimer = null;
+  let selectedHint = null, rambleMode = Boolean(ramble), pendingHaloElf = null;
+  let mountedPrimitives = [];
+  function destroyPrimitives() {
+    for (const ctrl of mountedPrimitives) ctrl.destroy?.();
+    mountedPrimitives = [];
+  }
   root.classList.add('studio-writing');
   root.setAttribute('aria-label', 'Writing studio');
   const draft = () => snapshot.drafts.find(d => d.id === session.selected);
@@ -77,7 +85,7 @@ export function mountWriting(root, {
   function status() {
     const b = buffer(), d = draft();
     const stale = b && d && b.revision !== d.revision;
-    return stale ? 'Source revision changed. Your unsaved writing is preserved; save may report a conflict.' : dirty() ? 'Unsaved · Save or Ctrl/⌘S' : d ? `Saved · version ${d.revision}` : 'Create a draft to begin.';
+    return stale ? 'Source revision changed. Your unsaved writing is preserved; save may report a conflict.' : dirty() ? 'Unsaved · Save or Ctrl S' : d ? `Saved · version ${d.revision}` : 'Create a draft to begin.';
   }
   function renderDiffPane() {
     const host = root.querySelector('[data-studio-diff-live]');
@@ -144,13 +152,10 @@ export function mountWriting(root, {
   function elvesBarHTML() {
     return `<div class="studio-elves" data-testid="studio-elves" role="group" aria-label="Margin reviewer elves">
       <span class="studio-eyebrow">Call a margin reviewer (offline · never edits your draft)</span>
-      <div class="studio-elves-row">${ELF_LIST.map(elf => {
-        const active = activeElfHalo === elf.id;
-        return `<button type="button" class="studio-elf-btn elf-${elf.accent}${active ? ' is-present' : ''}" data-studio-action="run-elf" data-elf="${elf.id}" data-testid="studio-elf-${elf.id}" title="${esc(elf.role)}"${pending ? ' disabled' : ''}>
+      <div class="studio-elves-row">${ELF_LIST.map(elf => `<button type="button" class="studio-elf-btn elf-${elf.accent}" data-studio-action="run-elf" data-elf="${elf.id}" data-testid="studio-elf-${elf.id}" title="${esc(elf.role)}"${pending ? ' disabled' : ''}>
           <span class="elf-glyph" aria-hidden="true">${elf.glyph}</span>
           <span>${esc(elf.name)}</span>
-        </button>`;
-      }).join('')}</div>
+        </button>`).join('')}</div>
     </div>`;
   }
   function marginHTML() {
@@ -164,13 +169,24 @@ export function mountWriting(root, {
       const heading = elf
         ? `<span class="elf-badge elf-${elf.accent}">${elf.glyph} ${esc(elf.name)}</span> · ${esc(i.kind.replaceAll('_', ' '))}`
         : `Agent · ${esc(i.kind.replaceAll('_', ' '))}`;
-      return `<article class="studio-margin${accentCls}" data-testid="studio-margin-item"${i.elf ? ` data-elf="${esc(i.elf)}"` : ''}>
-        <header><strong>${heading}</strong><small>${esc(i.status || 'pending')}</small></header>
-        <p>${esc(i.text)}</p>
-        ${i.quote ? `<blockquote>${esc(i.quote)}</blockquote>` : ''}
-        ${i.quoteRef ? `<p class="studio-muted studio-quote-ref">Ref: ${esc(i.quoteRef)}</p>` : ''}
-        ${suggestion ? `<p class="studio-exact">Exact replacement: <code>${i.replacement === '' ? '(delete this passage only)' : esc(i.replacement)}</code></p>` : ''}
-        ${actionable ? `<div class="studio-actions">${suggestion ? button('review-accept', 'Accept exact change', `data-id="${esc(i.id)}" ${current && !pending ? '' : 'disabled'}`) : ''}${button('review-reject', 'Reject', `data-id="${esc(i.id)}"`)}${button('review-dismiss', 'Keep draft', `data-id="${esc(i.id)}"`)}</div>${suggestion && !current ? `<p class="studio-warning">${dirty() ? 'Save your writing before reviewing this change.' : `Stale suggestion: it does not match version ${esc(d?.revision)} and its exact passage. Ask for a new suggestion; no text has changed.`}</p>` : ''}` : ''}</article>`;
+      const revLabel = suggestion
+        ? (current ? `v${esc(i.baseRevision)} · exact match` : dirty() ? `v${esc(i.baseRevision)} · unsaved draft` : `v${esc(i.baseRevision)} · stale (now v${esc(d?.revision)})`)
+        : `v${esc(d?.revision ?? '—')}`;
+      return `<article class="studio-margin${accentCls}" data-testid="studio-margin-item" data-margin-id="${esc(i.id)}"${i.elf ? ` data-elf="${esc(i.elf)}"` : ''}>
+        <div class="studio-margin-verified" data-zone="verified">
+          <header><strong>${heading}</strong><small>${esc(i.status || 'pending')}</small></header>
+          <dl class="studio-margin-facts">
+            <div><dt>Host check</dt><dd>${revLabel}</dd></div>
+            ${i.quoteRef ? `<div><dt>Source ref</dt><dd>${esc(i.quoteRef)}</dd></div>` : `<div><dt>Scope</dt><dd>${suggestion ? 'Exact passage' : 'Margin note'}</dd></div>`}
+          </dl>
+          ${i.quote ? `<blockquote>${esc(i.quote)}</blockquote>` : ''}
+          ${suggestion ? `<p class="studio-exact">Exact replacement: <code>${i.replacement === '' ? '(delete this passage only)' : esc(i.replacement)}</code></p>` : ''}
+        </div>
+        <div class="studio-margin-well ck-surface-well" data-zone="unverified">
+          <div class="ck-decision-well-head"><span class="ck-unverified-tag">Unverified</span><span class="ck-decision-well-note">Agent rationale · verify facts above</span></div>
+          <p class="ck-decision-rationale">${esc(i.text)}</p>
+        </div>
+        ${actionable ? `<div class="studio-actions" data-margin-actions="${esc(i.id)}">${suggestion ? `<div data-decision-slot="${esc(i.id)}">${button('review-accept', 'Accept exact change', `data-id="${esc(i.id)}" ${current && !pending ? '' : 'disabled'}`)}${button('review-reject', 'Reject', `data-id="${esc(i.id)}"`)}</div>` : `<span data-confirm-reject="${esc(i.id)}">${button('review-reject', 'Reject', `data-id="${esc(i.id)}"`)}</span>`}${button('review-dismiss', 'Keep draft', `data-id="${esc(i.id)}"`)}</div>${suggestion && !current ? `<p class="studio-warning">${dirty() ? 'Save your writing before reviewing this change.' : `Stale suggestion: it does not match version ${esc(d?.revision)} and its exact passage. Ask for a new suggestion; no text has changed.`}</p>` : ''}` : ''}</article>`;
     }).join('') || '<p class="studio-muted">Agent replies and elf margin cards appear here, separate from your words.</p>';
   }
   function diffDrawerHTML(d, b) {
@@ -200,10 +216,111 @@ export function mountWriting(root, {
   }
   function boardHTML() {
     const lanes = [...new Set(['Inbox', 'Developing', 'Ready', ...snapshot.cards.map(c => c.lane || 'Inbox')])];
-    return `<details class="studio-board"><summary>Notes board · ${snapshot.cards.length} cards</summary>${lanes.map(lane => `<section class="studio-lane"><h4>${esc(lane)}</h4>${snapshot.cards.filter(c => (c.lane || 'Inbox') === lane).sort((a, b) => a.rank - b.rank).map(c => `<article class="studio-card" data-card-id="${esc(c.id)}"><strong>${esc(c.title)}</strong><p>${esc(c.body)}</p>${sourceButton(c.sourceRef)}<label>Move to<select data-studio-lane="${esc(c.id)}">${lanes.map(l => `<option${l === lane ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label><div class="studio-actions">${button('card-up', 'Move up', `data-id="${esc(c.id)}"`)}${button('card-down', 'Move down', `data-id="${esc(c.id)}"`)}${button('card-promote', 'Make a draft', `data-id="${esc(c.id)}"`)}</div></article>`).join('') || '<p class="studio-muted">No cards yet.</p>'}</section>`).join('')}</details>`;
+    return `<details class="studio-board"><summary>Notes board · ${plural(snapshot.cards.length, 'card', 'cards')}</summary>${lanes.map(lane => `<section class="studio-lane"><h4>${esc(lane)}</h4>${snapshot.cards.filter(c => (c.lane || 'Inbox') === lane).sort((a, b) => a.rank - b.rank).map(c => `<article class="studio-card" data-card-id="${esc(c.id)}"><strong>${esc(c.title)}</strong><p>${esc(c.body)}</p>${sourceButton(c.sourceRef)}<label>Move to<select data-studio-lane="${esc(c.id)}">${lanes.map(l => `<option${l === lane ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label><div class="studio-actions">${button('card-up', 'Move up', `data-id="${esc(c.id)}"`)}${button('card-down', 'Move down', `data-id="${esc(c.id)}"`)}${button('card-promote', 'Make a draft', `data-id="${esc(c.id)}"`)}</div></article>`).join('') || '<p class="studio-muted">No cards yet.</p>'}</section>`).join('')}</details>`;
+  }
+  function hydratePrimitives() {
+    if (typeof document === 'undefined' || !root.querySelectorAll) return;
+    const b = buffer();
+    const discardSlot = root.querySelector('[data-studio-discard-slot]');
+    if (discardSlot && b && dirty()) {
+      const ctrl = createConfirmButton({
+        container: discardSlot,
+        label: 'Discard edits',
+        armedLabel: 'Confirm discard',
+        armDurationMs: 4000,
+        tone: 'danger',
+        disabled: pending,
+        onConfirm: () => {
+          b.text = b.savedText;
+          b.title = b.savedTitle;
+          b.kind = b.savedKind;
+          notice = 'Unsaved edits discarded.';
+          render();
+        },
+      });
+      if (ctrl.element) ctrl.element.dataset.testid = 'studio-discard-confirm';
+      mountedPrimitives.push(ctrl);
+    }
+    for (const slot of root.querySelectorAll('[data-decision-slot]')) {
+      const id = slot.dataset.decisionSlot;
+      const item = snapshot.items.find(i => i.id === id);
+      if (!item || !b) continue;
+      const current = !dirty() && proposalIsCurrent(b.text, b.revision, item);
+      slot.replaceChildren();
+      const card = createDecisionCard({
+        container: slot,
+        title: item.elf ? `${elfMap.get(item.elf)?.name ?? 'Reviewer'} edit` : 'Proposed edit',
+        verifiedTitle: 'SettleGuard · Exact Match',
+        verifiedFacts: [
+          { label: 'Base rev', value: `v${item.baseRevision}`, tone: current ? 'pos' : 'warn' },
+          { label: 'Offsets', value: `${item.start}..${item.end}` },
+        ],
+        unverifiedLabel: 'Unverified',
+        unverifiedRationale: item.replacement === '' ? 'Deletes the quoted passage only.' : `Replaces passage with "${item.replacement}".`,
+        approveLabel: 'Accept exact change',
+        rejectLabel: 'Reject',
+        settleMs: 600,
+        onApprove: () => {
+          if (pending || dirty() || !proposalIsCurrent(buffer().text, buffer().revision, item)) {
+            notice = 'Stale suggestion: your words have not been changed. Request a new suggestion.';
+            render();
+            return;
+          }
+          void run({ action: 'review', id, decision: 'accept' }, () => { history = null; });
+        },
+        onReject: () => {
+          if (pending) return;
+          void run({ action: 'review', id, decision: 'reject' }, () => { history = null; });
+        },
+      });
+      const approveBtn = card.element?.querySelector('[data-decision-action="approve"]');
+      if (approveBtn) {
+        approveBtn.dataset.studioAction = 'review-accept';
+        approveBtn.dataset.id = id;
+        if (!current || pending) approveBtn.disabled = true;
+      }
+      const rejectBtn = card.element?.querySelector('[data-decision-action="reject"]');
+      if (rejectBtn) {
+        rejectBtn.dataset.studioAction = 'review-reject';
+        rejectBtn.dataset.id = id;
+        if (pending) rejectBtn.disabled = true;
+      }
+      mountedPrimitives.push(card);
+    }
+    for (const slot of root.querySelectorAll('[data-confirm-reject]')) {
+      const id = slot.dataset.confirmReject;
+      slot.replaceChildren();
+      const ctrl = createConfirmButton({
+        container: slot,
+        label: 'Reject',
+        armedLabel: 'Confirm reject',
+        armDurationMs: 4000,
+        tone: 'danger',
+        disabled: pending,
+        onConfirm: () => {
+          if (pending) return;
+          void run({ action: 'review', id, decision: 'reject' }, () => { history = null; });
+        },
+      });
+      if (ctrl.element) ctrl.element.dataset.testid = 'studio-reject-confirm';
+      mountedPrimitives.push(ctrl);
+    }
+  }
+  function pulseHalo(elfId) {
+    const halo = root.querySelector('[data-studio-halo]');
+    if (!halo) return;
+    halo.dataset.elfAccent = elfMap.get(elfId)?.accent ?? 'terracotta';
+    const motionOff = doc.documentElement?.dataset?.motion === 'off';
+    const reduced = doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (motionOff || reduced || typeof halo.animate !== 'function') return;
+    halo.animate(
+      [{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }],
+      { duration: 650, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', iterations: 1 },
+    );
   }
   function render() {
     if (disposed) return;
+    destroyPrimitives();
     const d = draft(), b = buffer();
     const active = doc.activeElement;
     const focusSelector = active && root.contains(active) && ['[data-studio-editor]', '[data-studio-title]', '[data-studio-prompt]'].find(selector => active.matches(selector));
@@ -213,21 +330,27 @@ export function mountWriting(root, {
       <p class="studio-notice" role="status" aria-live="polite">${esc(notice)}</p>
       <label>Draft<select data-studio-draft aria-label="Choose draft"><option value=""${d ? '' : ' selected'} disabled>Choose a draft</option>${snapshot.drafts.map(item => `<option value="${esc(item.id)}"${d?.id === item.id ? ' selected' : ''}>${esc(item.title || 'Untitled')} · ${esc(item.kind)}</option>`).join('')}</select></label>
       ${d && b ? `<div class="studio-draft-fields"><label>Title<input data-studio-title value="${esc(b.title)}"></label><label>Form<select data-studio-kind>${['prose', 'ramble', 'reflection'].map(k => `<option${b.kind === k ? ' selected' : ''}>${k}</option>`).join('')}</select></label></div>
-      <div class="studio-actions">${button('save', 'Save', 'data-testid="studio-save"')}${button('undo', 'Undo saved change', `data-testid="studio-undo" ${dirty() ? 'disabled' : ''}`)}${button('toggle-diff', 'Initial vs. Now', `data-testid="studio-diff-toggle" aria-pressed="${session.diffOpen}"`)}${button('history', 'Versions', 'data-testid="studio-history"')}${button('pin', 'Pin passage', 'data-testid="studio-pin"')}</div>
+      <div class="studio-actions">${button('save', 'Save', 'class="primary" data-testid="studio-save"')}<span data-studio-discard-slot></span>${button('undo', 'Undo saved change', `data-testid="studio-undo" ${dirty() ? 'disabled' : ''}`)}${button('toggle-diff', 'Initial vs. Now', `data-testid="studio-diff-toggle" aria-pressed="${session.diffOpen}"`)}${button('history', 'Versions', 'data-testid="studio-history"')}${button('pin', 'Pin passage', 'data-testid="studio-pin"')}</div>
       <p class="studio-muted" data-studio-state>${esc(status())}</p>${sourceButton(d.sourceRef)}
       ${pinsHTML()}
       <label class="studio-editor-label">Your draft<textarea data-testid="studio-editor" data-studio-editor spellcheck="false" placeholder="Type, paste, or dictate with your usual input tool…">${esc(b.text)}</textarea></label>
       ${diffDrawerHTML(d, b)}
       <div class="studio-actions">${button('highlights', 'Local marks (h)', `aria-pressed="${session.highlights}"`)}${button('copy-check', session.copyCheck ? 'Offline Copy Check: On' : 'Run Offline Copy Check', `data-testid="studio-copy-check-inline" aria-pressed="${session.copyCheck}"`)}<span class="studio-legend"><i class="studio-red">Red: mechanics</i> · <i class="studio-blue">Blue: phrasing</i> · <i class="studio-amber">Amber: research</i></span></div>
       <p class="studio-muted">Pattern hints only. Preview below preserves your exact words; each colored passage is a button.</p><div class="studio-preview" data-studio-preview aria-label="Draft with local pattern marks"></div>
-      <section class="studio-margins${activeElfHalo ? ` is-halo elf-halo-${elfMap.get(activeElfHalo)?.accent ?? 'terracotta'}` : ''}" data-testid="studio-margins"><div class="studio-actions"><h3>Agent margin</h3>${button('refresh-margin','Refresh margin')}</div>${elvesBarHTML()}${marginHTML()}</section>
+      <section class="studio-margins" data-testid="studio-margins"><span class="studio-margins-halo" data-studio-halo aria-hidden="true"></span><div class="studio-actions"><h3>Agent margin</h3>${button('refresh-margin','Refresh margin')}</div>${elvesBarHTML()}${marginHTML()}</section>
       <div data-studio-hints></div>
       <section class="studio-research"><h3>Ask, don’t rewrite</h3><p class="studio-muted">Select a passage in your draft, then ask a question. Queued locally; no agent starts automatically.</p><blockquote data-studio-selection>${esc(session.quote || 'No passage selected — the question can stand alone.')}</blockquote><label>Research question<textarea data-studio-prompt rows="2" placeholder="What should I check?">${esc(session.prompt)}</textarea></label>${button('ask', 'Ask Agent to Research', 'data-testid="studio-ask"')}
       ${snapshot.requests.filter(r => r.draftId === d.id).map(r => `<details class="studio-request"><summary>${esc(r.status)} · ${esc(r.prompt.slice(0, 90))}</summary><p>${esc(r.prompt)}</p>${r.quote ? `<blockquote>${esc(r.quote)}</blockquote>` : ''}</details>`).join('')}</section>
-      ${history && historyFor === d.id ? `<section class="studio-versions"><h3>Saved versions</h3><p class="studio-muted">Newest first. Undo records another revision; your earlier words remain here.</p><details class="studio-initial-current"><summary>Initial vs. current</summary><div class="studio-versions-diff">${diffHTML(history.items.at(-1)?.text ?? '', history.items[0]?.text ?? '').html}</div><div><section><h4>Initial</h4><pre>${esc(history.items.at(-1)?.text)}</pre></section><section><h4>Current saved version</h4><pre>${esc(history.items[0]?.text)}</pre></section></div></details>${history.items.map(v => `<details><summary>Version ${esc(v.revision)} · ${esc(v.reason)} · ${esc(v.createdAt)}</summary><pre>${esc(v.text)}</pre></details>`).join('')}</section>` : ''}` : '<p class="studio-empty">Start with a prose draft, a ramble or a reflection. Your writing stays separate from the reading archive.</p>'}
+      ${history && historyFor === d.id ? `<section class="studio-versions"><h3>Saved versions</h3><p class="studio-muted">Newest first. Undo records another revision; your earlier words remain here.</p><details class="studio-initial-current"><summary>Initial vs. current</summary><div class="studio-versions-diff">${diffHTML(history.items.at(-1)?.text ?? '', history.items[0]?.text ?? '').html}</div><div><section><h4>Initial</h4><pre>${esc(history.items.at(-1)?.text)}</pre></section><section><h4>Current saved version</h4><pre>${esc(history.items[0]?.text)}</pre></section></div></details>${history.items.map(v => `<details><summary>Version ${esc(v.revision)} · ${esc(v.reason)} · ${esc(formatDate(v.createdAt))}</summary><pre>${esc(v.text)}</pre></details>`).join('')}</section>` : ''}` : '<p class="studio-empty">Start with a prose draft, a ramble or a reflection. Your writing stays separate from the reading archive.</p>'}
       ${boardHTML()}`;
+    hydratePrimitives();
     for (const el of root.querySelectorAll('button')) if (pending) el.disabled = true;
     renderHints();
+    if (pendingHaloElf) {
+      const elfId = pendingHaloElf;
+      pendingHaloElf = null;
+      pulseHalo(elfId);
+    }
     if (focusSelector) {
       const field = root.querySelector(focusSelector);
       field?.focus({ preventScroll: true });
@@ -263,19 +386,10 @@ export function mountWriting(root, {
       return null;
     } finally { pending = false; render(); }
   }
-  function triggerHalo(elfId) {
-    if (haloTimer) clearTimeout(haloTimer);
-    activeElfHalo = elfId;
-    haloTimer = setTimeout(() => {
-      haloTimer = null;
-      if (!disposed) { activeElfHalo = null; render(); }
-    }, 2000);
-  }
   async function invokeElf(elfId) {
     const d = draft();
     if (!d || pending) return;
     pending = true;
-    triggerHalo(elfId);
     render();
     try {
       let result;
@@ -283,10 +397,11 @@ export function mountWriting(root, {
       else throw new Error('Local elf endpoint is unavailable.');
       if (result?.error) throw new Error(typeof result.error === 'string' ? result.error : result.error.message || 'Elf review failed.');
       await refresh();
+      pendingHaloElf = elfId;
       const elf = elfMap.get(elfId);
       const count = result?.items?.length ?? 0;
       notice = count
-        ? `${elf?.name ?? 'Reviewer'} added ${count} margin ${count === 1 ? 'note' : 'notes'}. Your draft prose is untouched.`
+        ? `${elf?.name ?? 'Reviewer'} added ${plural(count, 'margin note', 'margin notes')}. Your draft prose is untouched.`
         : `${elf?.name ?? 'Reviewer'} had nothing new to add to the margin.`;
     } catch (error) {
       notice = `Margin reviewer unavailable: ${error.message}`;
@@ -341,7 +456,7 @@ export function mountWriting(root, {
       if (session.copyCheck) session.highlights = true;
       const count = hintList().length;
       notice = session.copyCheck
-        ? `Offline copy check active: ${count} mark${count === 1 ? '' : 's'} surfaced (mechanics, hedges, run-ons). Nothing auto-rewritten.`
+        ? `Offline copy check active: ${plural(count, 'mark', 'marks')} surfaced (mechanics, hedges, run-ons). Nothing auto-rewritten.`
         : 'Offline copy check paused.';
       render();
       return;
@@ -411,6 +526,7 @@ export function mountWriting(root, {
           start: h.start, end: h.end, quote: h.quote, replacement: h.replacement }, () => { history = null; });
       } else { buffer().ignored.add(h.id); renderHints(); }
     } else if (action?.startsWith('review-')) {
+      if (target.closest?.('.ck-decision-card')) return;
       const item = snapshot.items.find(i => i.id === id);
       if (action === 'review-accept' && (!item || dirty() || !proposalIsCurrent(buffer().text, buffer().revision, item))) {
         notice = 'Stale suggestion: your words have not been changed. Request a new suggestion.'; render(); return;
@@ -432,11 +548,37 @@ export function mountWriting(root, {
   }
   function input(event) {
     const el = event.target, b = buffer();
+    const wasDirty = dirty();
     if (el.matches('[data-studio-editor]') && b) { b.text = el.value; renderHints(); }
     if (el.matches('[data-studio-title]') && b) { b.title = el.value; renderHints(); }
     if (el.matches('[data-studio-prompt]')) session.prompt = el.value;
     const undo = root.querySelector('[data-testid="studio-undo"]');
     if (undo) undo.disabled = dirty() || pending;
+    if (wasDirty !== dirty() && typeof document !== 'undefined') {
+      const discardSlot = root.querySelector('[data-studio-discard-slot]');
+      if (discardSlot) {
+        discardSlot.replaceChildren();
+        if (dirty() && b) {
+          const ctrl = createConfirmButton({
+            container: discardSlot,
+            label: 'Discard edits',
+            armedLabel: 'Confirm discard',
+            armDurationMs: 4000,
+            tone: 'danger',
+            disabled: pending,
+            onConfirm: () => {
+              b.text = b.savedText;
+              b.title = b.savedTitle;
+              b.kind = b.savedKind;
+              notice = 'Unsaved edits discarded.';
+              render();
+            },
+          });
+          if (ctrl.element) ctrl.element.dataset.testid = 'studio-discard-confirm';
+          mountedPrimitives.push(ctrl);
+        }
+      }
+    }
   }
   function select(event) {
     if (!event.target.matches?.('[data-studio-editor]')) return;
@@ -490,7 +632,7 @@ export function mountWriting(root, {
     },
     dispose() {
       disposed = true;
-      if (haloTimer) { clearTimeout(haloTimer); haloTimer = null; }
+      destroyPrimitives();
       root.removeEventListener('click', click); root.removeEventListener('input', input); root.removeEventListener('change', change);
       root.removeEventListener('select', select, true); root.removeEventListener('keyup', select); root.removeEventListener('mouseup', select);
       doc.removeEventListener('keydown', keydown);

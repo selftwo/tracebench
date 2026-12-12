@@ -5,6 +5,7 @@ import './reader.css';
 import './queue.css';
 import { mountWriting } from './studio.mjs';
 import { mountBoard } from './board.mjs';
+import { formatDate, plural, shortcutLabel } from './format.mjs';
 import './studio.css';
 import './board.css';
 import './studio-shell.css';
@@ -13,7 +14,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ms = value => value === null || value === undefined || !Number.isFinite(Number(value)) ? 'Timing unavailable' : `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 })} ms`;
-const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Date unavailable';
+const date = formatDate;
 let savedDensities={};
 try { savedDensities=JSON.parse(localStorage.getItem('tracebench.densities') ?? '{}') || {}; } catch { /* Optional. */ }
 let state = { ...initialState, theme: document.documentElement.dataset.theme || 'light' };
@@ -442,7 +443,7 @@ async function renderRuns(token) {
   currentSpans = result?.spans ?? [];
   currentAnnotations = result?.annotations ?? [];
   const filterLabels = { model: 'Model', provider: 'Provider', status: 'Status', date: 'Date', minMs: 'Min ms', maxMs: 'Max ms', kind: 'Kind' };
-  workspace.innerHTML = `<div class="filters">${Object.entries(filterLabels).map(([key, label]) => `<label>${label}<input aria-label="${label}" data-filter="${key}" value="${esc(state.filters[key])}" type="${key === 'date' ? 'date' : key.endsWith('Ms') ? 'number' : 'text'}" ${key.endsWith('Ms') ? 'min="0"' : ''} placeholder="Any"></label>`).join('')}</div><div class="summary"><span class="muted">${listing.total.toLocaleString()} runs · ${state.offset + (listing.items.length ? 1 : 0)}–${state.offset + listing.items.length} shown</span><button id="compare-open" ${state.compareIds.length !== 2 ? 'disabled' : ''}>Compare selected (${state.compareIds.length}/2)</button></div><div class="run-layout"><section class="panel"><div class="panel-heading"><h2>Recorded runs</h2><span class="meta">Compare two sessions or matching PDFs</span></div><div class="list">${listing.items.map(run => `<div class="run-row"><button class="list-row ${String(run.id) === String(state.selectedRun) ? 'selected' : ''}" data-testid="run-row" data-run="${esc(run.id)}"><strong>${esc(run.title || run.id)}</strong><div class="meta"><span>${esc(run.model || 'Model unknown')}</span><span>${esc(run.status || 'Status unknown')}</span><span>${ms(run.durationMs)}</span></div><div class="meta">${esc(date(run.startedAt))}</div></button><label class="check"><input type="checkbox" data-compare="${esc(run.id)}" aria-label="Compare ${esc(run.title || run.id)}" ${state.compareIds.includes(run.id) || state.compareIds.includes(String(run.id)) ? 'checked' : ''}></label></div>`).join('') || empty('No runs match these filters.')}</div><div class="pager"><button id="prev-page" ${state.offset <= 0 ? 'disabled' : ''}>Previous</button><span class="meta">Page ${Math.floor(state.offset / state.limit) + 1}</span><button id="next-page" ${state.offset + state.limit >= listing.total ? 'disabled' : ''}>Next</button></div></section><section class="panel" id="run-detail">${result ? runDetailHTML(result) : empty('Open a run to inspect its recorded steps. Missing times stay missing.')}</section></div>`;
+  workspace.innerHTML = `<div class="filters">${Object.entries(filterLabels).map(([key, label]) => `<label>${label}<input aria-label="${label}" data-filter="${key}" value="${esc(state.filters[key])}" type="${key === 'date' ? 'date' : key.endsWith('Ms') ? 'number' : 'text'}" ${key.endsWith('Ms') ? 'min="0"' : ''} placeholder="Any"></label>`).join('')}</div><div class="summary"><span class="muted">${plural(listing.total, 'run', 'runs')} · ${state.offset + (listing.items.length ? 1 : 0)}–${state.offset + listing.items.length} shown</span><button id="compare-open" ${state.compareIds.length !== 2 ? 'disabled' : ''}>Compare selected (${state.compareIds.length}/2)</button></div><div class="run-layout"><section class="panel"><div class="panel-heading"><h2>Recorded runs</h2><span class="meta">Compare two sessions or matching PDFs</span></div><div class="list">${listing.items.map(run => `<div class="run-row"><button class="list-row ${String(run.id) === String(state.selectedRun) ? 'selected' : ''}" data-testid="run-row" data-run="${esc(run.id)}"><strong>${esc(run.title || run.id)}</strong><div class="meta"><span>${esc(run.model || 'Model unknown')}</span><span>${esc(run.status || 'Status unknown')}</span><span>${ms(run.durationMs)}</span></div><div class="meta">${esc(date(run.startedAt))}</div></button><label class="check"><input type="checkbox" data-compare="${esc(run.id)}" aria-label="Compare ${esc(run.title || run.id)}" ${state.compareIds.includes(run.id) || state.compareIds.includes(String(run.id)) ? 'checked' : ''}></label></div>`).join('') || empty('No runs match these filters.')}</div><div class="pager"><button id="prev-page" ${state.offset <= 0 ? 'disabled' : ''}>Previous</button><span class="meta">Page ${Math.floor(state.offset / state.limit) + 1}</span><button id="next-page" ${state.offset + state.limit >= listing.total ? 'disabled' : ''}>Next</button></div></section><section class="panel" id="run-detail">${result ? runDetailHTML(result) : empty('Open a run to inspect its recorded steps. Missing times stay missing.')}</section></div>`;
   const chipBar=document.createElement('div');chipBar.className='failure-chips';
   chipBar.setAttribute('aria-label','Filter by recorded failure or review status');
   chipBar.innerHTML=(filters.failureCode ?? []).filter(code=>!['ok','recorded','verified','auto_accepted'].includes(code)).map(code=>`<button class="badge" data-failure="${esc(code)}" aria-pressed="${state.filters.failureCode===code}">${esc(code.replaceAll('_',' '))}</button>`).join(' ')+` <button class="badge" id="retry-filter" aria-pressed="${state.filters.hasRetry==='yes'}">Recorded retry</button>`;
@@ -469,7 +470,7 @@ function runDetailHTML({ run, spans, annotations }) {
   const window = run.kind === 'session' && observed.length ? Math.max(...observed)-start : run.durationMs;
   const duration = Number.isFinite(window) && window > 0 ? window : null;
   const slow = new Set(spans.filter(s=>s.durationMs>0).sort((a,b)=>b.durationMs-a.durationMs).slice(0,3).map(s=>s.id));
-  return `<div class="detail"><div class="eyebrow">RUN INSPECTOR</div><h2 class="detail-title">${esc(run.title || run.id)}</h2><div class="meta"><span>${esc(run.provider || 'Provider unknown')} / ${esc(run.model || 'Model unknown')}</span><span>${esc(run.status)}</span><span>${ms(run.durationMs)}</span></div><p class="meta">${esc(run.source)} · ${esc(date(run.startedAt))}</p></div><div class="panel-heading"><h3>Span waterfall</h3><span class="meta">${spans.length} recorded steps</span></div>${run.kind==='session' ? '<p class="timing-explainer muted">Bars show elapsed time from recorded call to result, not tool execution time. A dot marks a time with no recorded duration.</p>' : '<p class="timing-explainer muted">Saved field results have no step timing. The run total is shown above.</p>'}${spans.map(span => {
+  return `<div class="detail"><div class="eyebrow">RUN INSPECTOR</div><h2 class="detail-title">${esc(run.title || run.id)}</h2><div class="meta"><span>${esc(run.provider || 'Provider unknown')} / ${esc(run.model || 'Model unknown')}</span><span>${esc(run.status)}</span><span>${ms(run.durationMs)}</span></div><p class="meta">${esc(run.source)} · ${esc(date(run.startedAt))}</p></div><div class="panel-heading"><h3>Span waterfall</h3><span class="meta">${plural(spans.length, 'recorded step', 'recorded steps')}</span></div>${run.kind==='session' ? '<p class="timing-explainer muted">Bars show elapsed time from recorded call to result, not tool execution time. A dot marks a time with no recorded duration.</p>' : '<p class="timing-explainer muted">Saved field results have no step timing. The run total is shown above.</p>'}${spans.map(span => {
     const selected = String(span.id) === String(state.selectedSpan);
     const spanStart = span.startedAt ? Date.parse(span.startedAt) : NaN;
     const known = Number.isFinite(start) && Number.isFinite(spanStart) && duration !== null;
@@ -532,7 +533,7 @@ async function renderCompare(token) {
 async function renderNotes(token) {
   const result = await api('annotations');
   if (token !== generation) return;
-  workspace.innerHTML = `<div class="summary"><p class="muted">${result.items.length} local notes · open a note’s source to return to its evidence.</p><span class="badge">Review before sharing</span></div><section class="panel"><div class="detail">${annotationHTML(result.items)}</div></section>`;
+  workspace.innerHTML = `<div class="summary"><p class="muted">${plural(result.items.length, 'local note', 'local notes')} · open a note’s source to return to its evidence.</p><span class="badge">Review before sharing</span></div><section class="panel"><div class="detail">${annotationHTML(result.items)}</div></section>`;
   bindNoteJumps();
 }
 async function renderSearch(token) {
@@ -655,9 +656,17 @@ function keyboard(event) {
   }
 }
 document.addEventListener('keydown', keyboard);
+const topbar = $('.topbar');
+const syncScrollRule = () => {
+  if (topbar) topbar.dataset.scrolled = window.scrollY > 2 ? 'true' : 'false';
+};
+window.addEventListener('scroll', syncScrollRule, { passive: true });
+syncScrollRule();
+const searchShortcut = $('#search-shortcut');
+if (searchShortcut) searchShortcut.textContent = shortcutLabel('K');
 api('health').then(health => {
   if (health.receipt?.kind==='synthetic-demo') $('.offline').lastChild.textContent=' Synthetic demo · no inference';
-  $('#health').textContent = `${health.counts.runs} runs · ${health.counts.spans} spans · ${health.counts.docs} briefings · ${health.counts.annotations} notes`;
+  $('#health').textContent = `${plural(health.counts.runs, 'run', 'runs')} · ${plural(health.counts.spans, 'span', 'spans')} · ${plural(health.counts.docs, 'briefing', 'briefings')} · ${plural(health.counts.annotations, 'note', 'notes')}`;
   $('#health').title = (health.sources || []).map(s => `${s.source}: ${s.n}`).join('\n');
 }).catch(() => { $('#health').textContent = 'Local archive unavailable'; });
 render();

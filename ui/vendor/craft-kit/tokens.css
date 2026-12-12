@@ -1,0 +1,216 @@
+/* @craft-kit/tokens v0.3 — Core design tokens (100% offline, overhead-lit surfaces, semantic motion curves) */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Editorial neutral ink scale */
+  --ink: #17181c;
+  --ink-muted: #4b4f58;
+  --ink-subtle: #6e737f;
+
+  /* Layered overhead-lit neutral surfaces */
+  --canvas: #f3f4f7;
+  --surface: #ffffff;
+  --surface-2: #f6f7f9;
+  --surface-3: #eceef2;
+  --surface-well: #ebedf2;
+  --surface-hover: #eef0f4;
+  --surface-floating: rgba(255, 255, 255, 0.94);
+  --surface-overlay: rgba(255, 255, 255, 0.98);
+
+  /* Structural borders & translucent hairline rings */
+  --line: #e2e5eb;
+  --line-strong: #c8cdd6;
+  --ring-subtle: 0 0 0 1px rgba(23, 24, 28, 0.08);
+  --ring-strong: 0 0 0 1px rgba(23, 24, 28, 0.14);
+  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+  /* Accent (calm cobalt-indigo) */
+  --accent: #2558d4;
+  --accent-hover: #1e49b5;
+  --accent-soft: #eaf0fd;
+  --accent-ink: #ffffff;
+
+  /* Semantic status colors */
+  --pos: #157347;
+  --pos-soft: #e7f6ee;
+  --warn: #a66208;
+  --warn-soft: #fdf4e3;
+  --neg: #c42b33;
+  --neg-hover: #a52229;
+  --neg-soft: #fdecec;
+
+  /* Typography */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --text-xs: 11px;
+  --text-sm: 12.5px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+
+  /* Spacing & concentric radii */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --frame-inset: 8px;
+  --control-h: 32px;
+
+  /* Z-index elevation scale */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-dropdown: 40;
+  --z-drawer: 60;
+  --z-modal: 80;
+  --z-toast: 100;
+
+  /* Semantic motion curves (Emil Kowalski design engineering) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-hover: ease;
+  --ease: var(--ease-out);
+
+  /* Asymmetric timing tokens */
+  --dur-instant: 0ms;
+  --dur-fast: 110ms;
+  --dur: 160ms;
+  --dur-slow: 220ms;
+  --dur-enter: 200ms;
+  --dur-exit: 140ms;
+  --dur-overlay-enter: 300ms;
+  --dur-overlay-exit: 180ms;
+
+  /* Tactile motion scales */
+  --motion-scale-press: 0.97;
+  --motion-scale-enter: 0.96;
+  --motion-shift: 8px;
+
+  /* Overhead-lit 4-level elevation & frosted glass */
+  --blur-floating: 16px;
+  --blur-overlay: 14px;
+  --shadow-card: var(--ring-subtle), var(--rim-top);
+  --shadow-panel: 0 0 0 1px rgba(23, 24, 28, 0.075), var(--rim-top), 0 1px 3px rgba(15, 20, 30, 0.04);
+  --shadow-overlay: 0 0 0 1px rgba(23, 24, 28, 0.08), var(--rim-top), 0 16px 40px -8px rgba(15, 20, 30, 0.18), 0 2px 6px rgba(15, 20, 30, 0.06);
+  --shadow-sm: var(--shadow-card);
+  --shadow-md: 0 0 0 1px rgba(23, 24, 28, 0.09), 0 6px 18px -4px rgba(15, 20, 30, 0.11), 0 1px 3px rgba(15, 20, 30, 0.05);
+  --shadow-lg: var(--shadow-overlay);
+  --scrim: rgba(15, 18, 26, 0.42);
+  --scroll-shadow: rgba(15, 20, 30, 0.14);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Editorial neutral ink scale (dark) */
+  --ink: #eceef2;
+  --ink-muted: #a6acb8;
+  --ink-subtle: #7c8290;
+
+  /* Layered neutral surfaces (dark) */
+  --canvas: #0f1115;
+  --surface: #15181e;
+  --surface-2: #1c2028;
+  --surface-3: #252a34;
+  --surface-well: #101217;
+  --surface-hover: #232833;
+  --surface-floating: rgba(21, 24, 30, 0.93);
+  --surface-overlay: rgba(21, 24, 30, 0.97);
+
+  /* Structural borders & top specular rim (dark) */
+  --line: #292e38;
+  --line-strong: #3a4150;
+  --ring-subtle: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --ring-strong: 0 0 0 1px rgba(255, 255, 255, 0.15);
+  --rim-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Accent (dark) */
+  --accent: #5b8cff;
+  --accent-hover: #739dff;
+  --accent-soft: rgba(91, 140, 255, 0.16);
+  --accent-ink: #0d1220;
+
+  /* Semantic status colors (dark) */
+  --pos: #3fb97a;
+  --pos-soft: rgba(63, 185, 122, 0.15);
+  --warn: #e5a93c;
+  --warn-soft: rgba(229, 169, 60, 0.16);
+  --neg: #f0656d;
+  --neg-hover: #f47e85;
+  --neg-soft: rgba(240, 101, 109, 0.16);
+
+  /* Elevation & overlays (dark) */
+  --shadow-card: var(--ring-subtle), var(--rim-top);
+  --shadow-panel: 0 0 0 1px rgba(255, 255, 255, 0.075), var(--rim-top), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-overlay: 0 0 0 1px rgba(255, 255, 255, 0.09), var(--rim-top), 0 18px 44px -8px rgba(0, 0, 0, 0.65), 0 3px 10px rgba(0, 0, 0, 0.4);
+  --shadow-sm: var(--shadow-card);
+  --shadow-md: 0 0 0 1px rgba(255, 255, 255, 0.1), var(--rim-top), 0 8px 20px -4px rgba(0, 0, 0, 0.48);
+  --shadow-lg: var(--shadow-overlay);
+  --scrim: rgba(0, 0, 0, 0.62);
+  --scroll-shadow: rgba(0, 0, 0, 0.45);
+}
+
+/* Surface mode profiles: Prosumer tactile sanctuary vs Enterprise speed */
+[data-surface-mode="prosumer"] {
+  --motion-scale-press: 0.97;
+  --dur-enter: 200ms;
+  --dur-exit: 140ms;
+  --dur-overlay-enter: 300ms;
+  --dur-overlay-exit: 180ms;
+  --blur-floating: 16px;
+  --blur-overlay: 14px;
+}
+
+[data-surface-mode="enterprise"] {
+  --motion-scale-press: 0.98;
+  --dur-enter: 130ms;
+  --dur-exit: 100ms;
+  --dur-overlay-enter: 220ms;
+  --dur-overlay-exit: 140ms;
+  --blur-floating: 0px;
+  --blur-overlay: 0px;
+  --surface-floating: var(--surface);
+  --surface-overlay: var(--surface);
+}
+
+/* Apple 3-signal accessibility: high contrast & reduced transparency */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme="light"],
+  [data-theme="paper"] {
+    --ink-muted: #2e2c29;
+    --ink-subtle: #4b4640;
+    --line: #9c958b;
+    --line-strong: #6e675f;
+    --ring-subtle: 0 0 0 1px rgba(23, 24, 28, 0.28);
+    --ring-strong: 0 0 0 1.5px rgba(23, 24, 28, 0.42);
+  }
+
+  [data-theme="dark"],
+  [data-theme="charcoal"] {
+    --ink-muted: #d8d2c8;
+    --ink-subtle: #b8b0a4;
+    --line: #5b554e;
+    --line-strong: #80786e;
+    --ring-subtle: 0 0 0 1px rgba(255, 255, 255, 0.24);
+    --ring-strong: 0 0 0 1.5px rgba(255, 255, 255, 0.38);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  [data-theme="light"],
+  [data-theme="dark"],
+  [data-theme="paper"],
+  [data-theme="charcoal"] {
+    --surface-floating: var(--surface);
+    --surface-overlay: var(--surface);
+    --blur-floating: 0px;
+    --blur-overlay: 0px;
+  }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}

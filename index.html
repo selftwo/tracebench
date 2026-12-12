@@ -1,11 +1,15 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="light" data-surface-mode="prosumer">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Tracebench</title>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tracebench.theme')||'light'}catch{}</script>
+<link rel="stylesheet" href="/ui/vendor/craft-kit/tokens.css">
+<link rel="stylesheet" href="/ui/vendor/craft-kit/editorial.css">
+<link rel="stylesheet" href="/ui/vendor/craft-kit/density-motion.css">
+<link rel="stylesheet" href="/ui/vendor/craft-kit/primitives.css">
 <link rel="stylesheet" href="/ui/style.css">
 </head>
 <body>
@@ -19,12 +23,12 @@
 <button data-view="compare" aria-label="Compare"><span>⇄</span> Compare <small id="compare-count">0 / 2</small></button>
 <button data-view="notes" aria-label="Notes"><span>✎</span> Notes</button>
 <button data-view="board" aria-label="Board"><span>◫</span> Board</button>
-<button data-view="search" aria-label="Search"><span>⌕</span> Search <kbd>⌘ K</kbd></button>
+<button data-view="search" aria-label="Search"><span>⌕</span> Search <kbd id="search-shortcut">Ctrl K</kbd></button>
 </nav>
 <div class="rail-bottom"><div class="offline"><i></i> Local only · no inference</div><span id="theme-name" class="theme-name">Paper &amp; Ink</span><button id="theme" aria-label="Toggle color theme">Warm Charcoal</button><p id="health">Connecting to local archive…</p></div>
 </aside>
 <main>
-<header class="topbar"><div><div class="eyebrow">TRACEBENCH / WORKSPACE</div><h1 id="page-title">Briefings</h1></div><div class="top-actions"><button id="reader-back" hidden title="Back (Esc)">← Back</button><button id="studio-toggle" title="Toggle writing pane (])" aria-expanded="false">Writing</button><button id="agent-brief">Copy Agent Brief</button><a href="/api/export?format=md" download>Export Markdown</a><a href="/api/export?format=json" download>JSON</a></div></header>
+<header class="topbar" data-scrolled="false"><div><div class="eyebrow">TRACEBENCH / WORKSPACE</div><h1 id="page-title">Briefings</h1></div><div class="top-actions"><button id="reader-back" hidden title="Back (Esc)">← Back</button><button id="studio-toggle" title="Toggle writing pane (])" aria-expanded="false">Writing</button><button id="agent-brief">Copy Agent Brief</button><a href="/api/export?format=md" download>Export Markdown</a><a href="/api/export?format=json" download>JSON</a></div></header>
 <div id="notice" role="status" aria-live="polite"></div>
 <div id="studio-columns"><section id="workspace" aria-label="Workspace content"></section><aside id="studio-writing" aria-label="Writing scratchpad" hidden></aside></div>
 </main>
